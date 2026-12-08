@@ -82,7 +82,8 @@ installs nothing touches no network."
     mm-modeline
     mm-home
     mm-sidebar
-    mm-read)
+    mm-read
+    mm-notes)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 

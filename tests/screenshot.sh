@@ -17,6 +17,7 @@ cat > "$home/early-init.el" <<EOI
 EOI
 cat > "$home/init.el" <<EOI
 (setq mm-keyboard-key-row t
+      mm-notes-directory "$root/tests/fixtures/notes/"
       user-emacs-directory "$root/.test-home/")
 (setq package-user-dir (expand-file-name "elpa/" user-emacs-directory))
 (package-initialize)
