@@ -88,10 +88,18 @@ HELP is shown as a tooltip."
                 'local-map (make-mode-line-mouse-map
                             'mouse-1 #'mm-mode-line-save-or-show))))
 
+(defun mm-mode-line--name-width ()
+  "Columns left for the buffer name once the other segments are drawn."
+  (max 6 (- (window-total-width)
+            3                                   ; state
+            (string-width (mm-mode-line--mode))
+            (string-width (mm-mode-line--buttons))
+            2)))
+
 (defun mm-mode-line--name ()
   "Segment: buffer name."
   (propertize (concat (truncate-string-to-width
-                       (buffer-name) (max 8 (- (window-total-width) 22)) nil nil "…")
+                       (buffer-name) (mm-mode-line--name-width) nil nil "…")
                       " ")
               'face 'mode-line-buffer-id
               'help-echo "Tap to switch buffer"

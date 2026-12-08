@@ -150,8 +150,33 @@ Elsewhere, or while editing, move point like `mouse-set-point'."
 (with-eval-after-load 'org
   (keymap-set org-mode-map "<mouse-1>" #'mm-read-org-tap))
 
+(defun mm-read--hide-file-drawer ()
+  "Hide the property drawer at the top of the file while reading.
+It holds the note's ID, which matters to links but not to a reader.  The
+drawer reappears in edit mode."
+  (save-excursion
+    (goto-char (point-min))
+    (while (and (not (eobp)) (looking-at-p "^[ \t]*\\(#\\+\\|$\\)"))
+      (forward-line 1))
+    (when (looking-at "^[ \t]*:PROPERTIES:[ \t]*$")
+      (let ((start (point)))
+        (when (re-search-forward "^[ \t]*:END:[ \t]*\n?" nil t)
+          (let ((ov (make-overlay start (point))))
+            (overlay-put ov 'invisible 'mm-read-drawer)
+            (overlay-put ov 'evaporate t))))))
+  (mm-read--update-invisibility))
+
+(defun mm-read--update-invisibility ()
+  "Show reading-only hidden parts when editing, hide them when reading."
+  (if buffer-read-only
+      (add-to-invisibility-spec 'mm-read-drawer)
+    (remove-from-invisibility-spec 'mm-read-drawer)))
+
+(add-hook 'read-only-mode-hook #'mm-read--update-invisibility)
+
 (defun mm-read--org-setup ()
   "Reading layout for an Org buffer."
+  (mm-read--hide-file-drawer)
   (when mm-read-variable-pitch
     (mm-read--fixed-pitch-faces)
     (variable-pitch-mode 1)))

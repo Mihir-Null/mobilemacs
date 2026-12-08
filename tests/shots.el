@@ -18,6 +18,15 @@
   (call-process "import" nil nil nil "-window" "root"
                 (expand-file-name (concat name ".png") mm-shot-dir)))
 
+(defun mm-shot-in-minibuffer (name command)
+  "Run COMMAND, screenshot its minibuffer as NAME, then cancel it."
+  (run-at-time 1 nil (lambda ()
+                       (mm-shot name)
+                       (abort-recursive-edit)))
+  (condition-case nil
+      (call-interactively command)
+    (quit nil)))
+
 (defun mm-shot-run ()
   "Render every scene, then exit."
   (condition-case err
@@ -35,10 +44,17 @@
           (mm-sidebar-toggle)
           (mm-shot "03-sidebar")
           (mm-sidebar-toggle))
-        (when (fboundp 'mm-hub)
-          (mm-hub)
-          (mm-shot "04-hub")
-          (keyboard-quit)))
+        (mm-notes-update-index)
+        (mm-notes-backlinks)
+        (mm-shot "04-backlinks")
+        (delete-other-windows)
+        (mm-shot-in-minibuffer "05-find-note" #'mm-notes-find)
+        (when (require 'magit nil t)
+          (magit-status-setup-buffer mm-shot-root)
+          (mm-shot "06-magit"))
+        (mm-home-toggle-dark)
+        (mm-home)
+        (mm-shot "07-home-dark"))
     (error (message "Shot failed: %S" err)
            (with-temp-file (expand-file-name "error.txt" mm-shot-dir)
              (insert (format "%S" err)))))

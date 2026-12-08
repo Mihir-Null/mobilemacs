@@ -72,6 +72,9 @@ window, or go to the previous buffer."
 (mm-toolbar-add 70 'mm-save "Save" "save" #'save-buffer "Save this file")
 (mm-toolbar-add 90 'mm-mx "M-x" "jump-to" #'execute-extended-command "Run any command (M-x)")
 
+;; Badges are drawn in the theme's colours: redraw after a theme change.
+(add-hook 'enable-theme-functions (lambda (&rest _) (mm-toolbar-rebuild)) 90)
+
 (setq tool-bar-always-show-default t)
 (tool-bar-mode 1)
 

@@ -106,6 +106,7 @@ Must run after `modifier-bar-mode' turns on, which resets the map."
     (force-mode-line-update t)))
 
 (add-hook 'modifier-bar-mode-hook #'mm-keyboard-build-key-row)
+(add-hook 'enable-theme-functions (lambda (&rest _) (mm-keyboard-build-key-row)) 90)
 
 (defun mm-keyboard-hardware-p ()
   "Return non-nil when a hardware keyboard is attached (Android only)."

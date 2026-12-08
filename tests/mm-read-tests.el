@@ -61,5 +61,24 @@
           (should (invisible-p (point))))
       (kill-buffer))))
 
+(ert-deftest mm-read-hides-file-drawer-only-while-reading ()
+  (let ((mm-read-first t))
+    (with-current-buffer (find-file-noselect (mm-read-test--fixture))
+      (unwind-protect
+          (progn
+            (goto-char (point-min))
+            (should (invisible-p (point)))
+            (mm-read-toggle-edit)
+            (should-not (invisible-p (point)))
+            (mm-read-toggle-edit)
+            (should (invisible-p (point))))
+        (kill-buffer)))))
+
+(ert-deftest mm-read-drawer-scan-stops-at-end-of-buffer ()
+  (with-temp-buffer
+    (insert "#+title: x\n\n")
+    (mm-read--hide-file-drawer)
+    (should t)))
+
 (provide 'mm-read-tests)
 ;;; mm-read-tests.el ends here

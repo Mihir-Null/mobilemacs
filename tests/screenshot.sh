@@ -20,6 +20,11 @@ cat > "$home/init.el" <<EOI
       mm-notes-directory "$root/tests/fixtures/notes/"
       user-emacs-directory "$root/.test-home/")
 (setq package-user-dir (expand-file-name "elpa/" user-emacs-directory))
+(when-let* ((site (getenv "MM_TEST_SITE_LISP")))
+  (dolist (dir (directory-files site t "\\\\\`[^.]"))
+    (dolist (sub '("" "lisp" "extensions"))
+      (let ((path (expand-file-name sub dir)))
+        (when (file-directory-p path) (add-to-list 'load-path path))))))
 (package-initialize)
 (load "$root/init.el" nil t)
 (add-hook 'emacs-startup-hook
