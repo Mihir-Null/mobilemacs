@@ -26,6 +26,10 @@
 (load (expand-file-name "private.el" mm-root) t t)
 
 ;;; Packages
+;;
+;; Plain package.el.  Modules ask for a package with `mm-package'
+;; (mm-core.el), which installs it on first use and skips the feature
+;; when that fails, e.g. offline.
 
 (require 'package)
 (setq package-archives
@@ -33,43 +37,6 @@
         ("nongnu" . "https://elpa.nongnu.org/nongnu/")
         ("melpa"  . "https://melpa.org/packages/"))
       package-archive-priorities '(("gnu" . 3) ("nongnu" . 2) ("melpa" . 1)))
-
-(defvar mm-install-packages (not (getenv "MOBILEMACS_NO_INSTALL"))
-  "Non-nil means `use-package' :ensure installs missing packages.
-Set the environment variable MOBILEMACS_NO_INSTALL to run offline;
-modules then skip the packages that are not installed.")
-
-(require 'use-package)
-(setq use-package-always-ensure nil
-      use-package-expand-minimally t)
-
-(defvar mm--archives-refreshed nil
-  "Non-nil once the archive index was refreshed in this session.")
-
-(defun mm-ensure-package (name &rest _)
-  "Install package NAME unless installed; return non-nil if available.
-Used as `use-package-ensure-function'.  Refreshes the archive index at
-most once, and only when a package is missing, so a start that
-installs nothing touches no network."
-  (let ((pkg (if (consp name) (car name) name)))
-    (cond
-     ((or (package-installed-p pkg) (locate-library (symbol-name pkg))) t)
-     ((not mm-install-packages) nil)
-     (t
-      (condition-case err
-          (progn
-            (unless mm--archives-refreshed
-              (package-refresh-contents)
-              (setq mm--archives-refreshed t))
-            (package-install pkg)
-            t)
-        (error
-         (display-warning 'mobilemacs
-                          (format "Could not install %s: %s"
-                                  pkg (error-message-string err)))
-         nil))))))
-
-(setq use-package-ensure-function #'mm-ensure-package)
 
 ;;; Modules
 
@@ -83,7 +50,10 @@ installs nothing touches no network."
     mm-home
     mm-sidebar
     mm-read
-    mm-notes)
+    mm-notes
+    mm-completion
+    mm-review
+    mm-agent)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 

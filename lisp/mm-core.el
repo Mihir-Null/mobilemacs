@@ -16,6 +16,7 @@
 (require 'savehist)
 (require 'saveplace)
 (require 'bookmark)
+(require 'package)
 
 (defgroup mobilemacs nil
   "A touch-first Emacs configuration for Android."
@@ -32,6 +33,46 @@ A function rather than a constant, so tests can bind `system-type'."
   (let ((dir (locate-user-emacs-file "var/")))
     (make-directory dir t)
     (expand-file-name name dir)))
+
+;;; Packages
+
+(defvar mm-install-packages (not (getenv "MOBILEMACS_NO_INSTALL"))
+  "Non-nil means `mm-package' installs missing packages.
+Set the environment variable MOBILEMACS_NO_INSTALL to run offline;
+features whose package is missing then stay off.")
+
+(defvar mm--archives-refreshed nil
+  "Non-nil once the archive index was refreshed in this session.")
+
+(defun mm-ensure-package (package)
+  "Install PACKAGE unless present; return non-nil if it can be loaded.
+Refreshes the archive index at most once per session, and only when a
+package is missing, so a start that installs nothing uses no network."
+  (cond
+   ((or (package-installed-p package) (locate-library (symbol-name package))) t)
+   ((not mm-install-packages) nil)
+   (t
+    (condition-case err
+        (progn
+          (unless mm--archives-refreshed
+            (package-refresh-contents)
+            (setq mm--archives-refreshed t))
+          (package-install package)
+          t)
+      (error
+       (display-warning 'mobilemacs
+                        (format "Could not install %s: %s"
+                                package (error-message-string err)))
+       nil)))))
+
+(defmacro mm-package (package &rest body)
+  "Ensure PACKAGE is installed and loaded, then run BODY.
+Return non-nil when PACKAGE is available.  Without it, BODY is skipped."
+  (declare (indent 1))
+  `(when (and (mm-ensure-package ',package)
+              (require ',package nil t))
+     ,@body
+     t))
 
 ;;; Encoding and basic behaviour
 
