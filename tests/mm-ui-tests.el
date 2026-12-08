@@ -8,7 +8,7 @@
 
 (ert-deftest mm-toolbar-has-default-buttons-in-order ()
   (let ((keys (mapcar #'cadr mm-toolbar-buttons)))
-    (should (equal (seq-take keys 3) '(mm-back mm-home mm-buffers)))
+    (should (equal (seq-take keys 3) '(mm-back mm-home mm-sidebar)))
     (should (lookup-key (default-value 'tool-bar-map) [mm-save]))))
 
 (ert-deftest mm-toolbar-add-replaces-same-key ()

@@ -67,7 +67,6 @@ window, or go to the previous buffer."
 ;; The default row.  Home, sidebar and search come from other modules
 ;; when they load; these work with plain Emacs.
 (mm-toolbar-add 10 'mm-back  "Back" "left-arrow" #'mm-toolbar-back "Close this view, or go back")
-(mm-toolbar-add 30 'mm-buffers "Bufs" "index" #'switch-to-buffer "Switch buffer")
 (mm-toolbar-add 40 'mm-open "Open" "open" #'find-file "Open a file")
 (mm-toolbar-add 60 'mm-undo "Undo" "undo" #'undo-only "Undo")
 (mm-toolbar-add 70 'mm-save "Save" "save" #'save-buffer "Save this file")

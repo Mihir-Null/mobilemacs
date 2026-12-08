@@ -80,7 +80,8 @@ installs nothing touches no network."
     mm-keyboard
     mm-toolbar
     mm-modeline
-    mm-home)
+    mm-home
+    mm-sidebar)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 
