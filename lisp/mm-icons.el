@@ -19,8 +19,14 @@
 (require 'svg nil t)
 (require 'tool-bar)
 
-(defcustom mm-icon-scale 1.9
+(defcustom mm-icon-scale 1.6
   "Badge height as a multiple of the default font's line height."
+  :type 'number
+  :group 'mobilemacs)
+
+(defcustom mm-icon-row-units 13.0
+  "Width of the widest button row, in multiples of the badge height.
+Badges shrink so that a row this wide fits the frame without wrapping."
   :type 'number
   :group 'mobilemacs)
 
@@ -50,16 +56,20 @@
 (defun mm-icon--badge (label)
   "Return an SVG image showing LABEL in a rounded box."
   (let* ((line (max 16 (frame-char-height)))
-         (height (round (* mm-icon-scale line)))
-         (font-size (round (* 0.42 height)))
+         (height (round (min (* mm-icon-scale line)
+                             (/ (frame-pixel-width) mm-icon-row-units))))
+         (font-size (round (* 0.5 height)))
          (colors (mm-icon--colors))
          (key (list label height colors)))
     (or (gethash key mm-icon--cache)
         (puthash
          key
-         (let* ((char-w (* 0.62 font-size))
-                (width (max height (round (+ (* char-w (length label))
-                                             (* 0.9 font-size)))))
+;; The size already follows the font; `:scale 1.0' stops
+         ;; `image-scaling-factor' from enlarging it a second time.
+         (let* ((char-w (* 0.56 font-size))
+                ;; One-glyph labels (arrows) get a square button.
+                (width (max height (round (+ (* char-w (string-width label))
+                                             (* 0.7 font-size)))))
                 (svg (svg-create width height)))
            (svg-rectangle svg 2 2 (- width 4) (- height 4)
                           :rx (round (* 0.22 height))
@@ -74,7 +84,7 @@
                      :font-weight "600"
                      :font-family "sans-serif"
                      :fill (nth 0 colors))
-           (svg-image svg :ascent 'center))
+           (svg-image svg :ascent 'center :scale 1.0))
          mm-icon--cache))))
 
 (defun mm-icon-image (label fallback)
@@ -93,6 +103,10 @@ FALLBACK names an icon in Emacs's etc/images, used without SVG."
   (clrhash mm-icon--cache))
 
 (add-hook 'enable-theme-functions #'mm-icon-clear-cache)
+
+;; Badges carry their own border: no relief, little margin between them.
+(setq tool-bar-button-relief 0
+      tool-bar-button-margin 3)
 
 (provide 'mm-icons)
 ;;; mm-icons.el ends here

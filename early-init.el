@@ -34,7 +34,6 @@
   (setenv "PATH" (concat mm-termux-bin ":" (getenv "PATH")))
   (push mm-termux-bin exec-path))
 
-(setq inhibit-startup-screen t
-      frame-inhibit-implied-resize t)
+(setq inhibit-startup-screen t)
 
 ;;; early-init.el ends here

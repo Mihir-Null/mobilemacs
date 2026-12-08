@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID:       20261208T130000
+:END:
+#+title: 2026-12-08
+
+* Daily note
+Linked from [[id:20261208T120000][Emacs on Android]].

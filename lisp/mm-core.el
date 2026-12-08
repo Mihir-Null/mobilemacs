@@ -49,6 +49,11 @@ A function rather than a constant, so tests can bind `system-type'."
 
 (delete-selection-mode 1)
 
+;; The menu bar costs a row of screen; its menus stay reachable from the
+;; mode line and the home screen.
+(menu-bar-mode -1)
+(advice-add 'display-startup-echo-area-message :override #'ignore)
+
 ;;; Files: backups, auto-save, revert, history
 
 (setq backup-directory-alist `(("." . ,(mm-var-file "backup/")))
@@ -69,7 +74,7 @@ A function rather than a constant, so tests can bind `system-type'."
 (setq recentf-save-file (mm-var-file "recentf")
       recentf-max-saved-items 200
       recentf-auto-cleanup 'never)   ; cleanup stats every file: slow on FUSE
-(recentf-mode 1)
+(let ((inhibit-message t)) (recentf-mode 1))
 
 (setq savehist-file (mm-var-file "savehist"))
 (savehist-mode 1)

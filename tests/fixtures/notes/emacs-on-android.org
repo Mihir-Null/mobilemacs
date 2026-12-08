@@ -1,0 +1,24 @@
+:PROPERTIES:
+:ID:       20261208T120000
+:END:
+#+title: Emacs on Android
+#+filetags: :emacs:mobile:
+
+* Why read notes on a phone
+Most notes are written at a desk and read everywhere else. A phone is
+for /reading/, quick *edits*, and reviewing what an agent changed.
+
+* Gestures
+- Tap :: move point, follow links
+- Long-press :: select a word, then the menu offers Copy and Cut
+- Swipe sideways :: previous or next buffer
+- Pinch :: text size
+
+* Links
+See [[id:20261208T130000][Daily note]] and the [[https://www.gnu.org/software/emacs/][Emacs home page]].
+
+** TODO Try the key row
+SCHEDULED: <2026-12-09 Wed>
+#+begin_src emacs-lisp
+(setq touch-screen-word-select t)
+#+end_src

@@ -77,7 +77,10 @@ installs nothing touches no network."
   '(mm-core
     mm-platform
     mm-touch
-    mm-keyboard)
+    mm-keyboard
+    mm-toolbar
+    mm-modeline
+    mm-home)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 

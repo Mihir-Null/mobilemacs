@@ -12,8 +12,8 @@
 ;; - Commands.  Phone keyboards have no Ctrl, Meta, Esc, Tab or arrows.
 ;;   Emacs 30's `modifier-bar-mode' adds Ctrl/Shift/Meta buttons above
 ;;   the tool bar: tap Ctrl, then type x, and Emacs sees C-x.  This
-;;   module keeps Ctrl, Meta and Shift, drops Alt/Super/Hyper, and adds
-;;   Esc, Tab, arrow keys, Quit and a keyboard button to the same row.
+;;   module keeps Ctrl and Meta, drops Shift/Alt/Super/Hyper, and adds
+;;   Esc, Tab, arrow keys and a keyboard button to the same row.
 ;;
 ;; With a hardware keyboard attached, the key row is hidden.
 
@@ -66,15 +66,15 @@
   '((mm-esc   "Esc"  "cancel"      mm-key-esc   "Escape, or Meta for the next key")
     (mm-tab   "Tab"  "right"       mm-key-tab   "Tab")
     (mm-left  "←"    "left-arrow"  mm-key-left  "Left")
-    (mm-down  "↓"    "down-arrow"  mm-key-down  "Down")
     (mm-up    "↑"    "up-arrow"    mm-key-up    "Up")
+    (mm-down  "↓"    "down-arrow"  mm-key-down  "Down")
     (mm-right "→"    "right-arrow" mm-key-right "Right")
-    (mm-quit  "Quit" "exit"        keyboard-escape-quit "Cancel what is going on (C-g)")
     (mm-kbd   "Kbd"  "symbols"     mm-keyboard-show "Show the on-screen keyboard"))
   "Extra buttons appended to the modifier bar.")
 
 (defconst mm-keyboard--modifier-labels
-  '((control "Ctrl" "ctrl") (meta "Meta" "meta") (shift "Shift" "shift"))
+  ;; Shift is left out: every on-screen keyboard has one.
+  '((control "Ctrl" "ctrl") (meta "Meta" "meta"))
   "Modifier buttons kept from `modifier-bar-mode', with badge labels.")
 
 (defun mm-keyboard--item (key label icon command help)
