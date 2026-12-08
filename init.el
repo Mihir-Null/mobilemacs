@@ -76,7 +76,8 @@ installs nothing touches no network."
 (defvar mm-modules
   '(mm-core
     mm-platform
-    mm-touch)
+    mm-touch
+    mm-keyboard)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 
