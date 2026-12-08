@@ -107,8 +107,12 @@ A function rather than a constant, so tests can bind `system-type'."
       enable-recursive-minibuffers t)
 
 (add-hook 'text-mode-hook #'visual-line-mode)
-(when (fboundp 'visual-wrap-prefix-mode)   ; Emacs 30
-  (add-hook 'visual-line-mode-hook #'visual-wrap-prefix-mode))
+(defun mm-core--wrap-prefix ()
+  "Indent wrapped lines like their first line, except in `org-indent-mode'."
+  (when (and (fboundp 'visual-wrap-prefix-mode)   ; Emacs 30
+             (not (bound-and-true-p org-indent-mode)))
+    (visual-wrap-prefix-mode (if visual-line-mode 1 -1))))
+(add-hook 'visual-line-mode-hook #'mm-core--wrap-prefix)
 
 ;; Theme: the desktop configuration uses Modus Operandi too.
 (defcustom mm-theme 'modus-operandi
