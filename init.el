@@ -74,7 +74,8 @@ installs nothing touches no network."
 ;;; Modules
 
 (defvar mm-modules
-  '(mm-core)
+  '(mm-core
+    mm-platform)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 

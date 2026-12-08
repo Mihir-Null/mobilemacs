@@ -11,7 +11,7 @@ test-offline:    ## Same, without installing packages
 	MOBILEMACS_NO_INSTALL=1 $(BATCH) -l tests/run.el
 
 compile:         ## Byte-compile lisp/ and report warnings
-	$(BATCH) -L lisp --eval '(setq byte-compile-error-on-warn t)' \
+	$(BATCH) -L lisp --eval '(setq user-emacs-directory (expand-file-name ".test-home/") byte-compile-error-on-warn t)' \
 	  -f batch-byte-compile lisp/*.el
 
 clean:

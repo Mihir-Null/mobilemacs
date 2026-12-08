@@ -24,6 +24,16 @@
               default-frame-alist))
 (setq tool-bar-position 'bottom)
 
+;; Termux programs (git, rg, node...) are usable only when Termux shares
+;; Emacs's user ID, i.e. both come from matching signed builds.  Its bin
+;; directory is then readable; otherwise this does nothing.
+(defconst mm-termux-bin "/data/data/com.termux/files/usr/bin"
+  "Termux's program directory, as seen from the Android port.")
+
+(when (and (eq system-type 'android) (file-executable-p mm-termux-bin))
+  (setenv "PATH" (concat mm-termux-bin ":" (getenv "PATH")))
+  (push mm-termux-bin exec-path))
+
 (setq inhibit-startup-screen t
       frame-inhibit-implied-resize t)
 
