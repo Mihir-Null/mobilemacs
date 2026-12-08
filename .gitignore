@@ -1,0 +1,6 @@
+*.elc
+/var/
+/elpa/
+/.test-home/
+/private.el
+/screenshots/tmp/
