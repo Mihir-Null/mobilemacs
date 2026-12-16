@@ -87,5 +87,23 @@
         (sit-for 0.05)
         (should menu-opened)))))
 
+(ert-deftest mm-gesture-header-action ()
+  (mm-gesture--in-buffer "tap the header"
+    (let (called)
+      (setq-local header-line-format
+                  (mm-library--button "Explain" (lambda () (interactive) (setq called t))))
+      (redisplay t)
+      (let* ((pos (posn-at-x-y 16 6 (selected-window)))
+             (string (posn-string pos))
+             (map (get-text-property (cdr string) 'local-map (car string))))
+        (should (eq (posn-area pos) 'header-line))
+        (catch 'input-event
+          (touch-screen-handle-touch (list 'touchscreen-begin (cons 0 pos)) 'header-line))
+        (let ((mouse (catch 'input-event
+                       (touch-screen-handle-touch (list 'touchscreen-end (cons 0 pos))
+                                                  'header-line))))
+          (funcall (lookup-key map (vector 'header-line (car mouse))) mouse)
+          (should called))))))
+
 (provide 'mm-gesture-tests)
 ;;; mm-gesture-tests.el ends here

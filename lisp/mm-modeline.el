@@ -129,7 +129,7 @@ HELP is shown as a tooltip."
  '((:eval (mm-mode-line--state))
    (:eval (mm-mode-line--name))
    (:eval (mm-mode-line--mode))
-   mode-line-format-right-align
+   " "
    (:eval (mm-mode-line--buttons))))
 
 (defun mm-mode-line-apply-padding (&rest _)

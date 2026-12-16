@@ -22,10 +22,10 @@
 (defface mm-home-button
   '((((background light))
      :background "#eef1f7" :foreground "#1c2a4a" :weight semibold
-     :box (:line-width (2 . 10) :color "#c6cee0"))
+     :box (:line-width (3 . 10) :color "#eef1f7"))
     (((background dark))
      :background "#263048" :foreground "#e6ebf5" :weight semibold
-     :box (:line-width (2 . 10) :color "#3a4766")))
+     :box (:line-width (3 . 10) :color "#263048")))
   "Face of home screen buttons."
   :group 'mobilemacs)
 
@@ -49,7 +49,7 @@
   :type 'integer
   :group 'mobilemacs)
 
-(defvar mm-home-groups '("Start" "Notes" "Review" "View" "Help")
+(defvar mm-home-groups '("Read" "Notes" "Start" "Review" "View" "Help")
   "Order of the action groups on the home screen.")
 
 (defvar mm-home-actions nil
@@ -64,6 +64,23 @@ drawn; the button is hidden when it returns nil."
                                              (equal (nth 1 a) label)))
                             mm-home-actions)
                 (list (list group label command predicate)))))
+
+(declare-function mm-library-open "mm-library")
+(declare-function mm-notes-file-p "mm-notes")
+
+(defun mm-home--resume ()
+  "Show up to three recently read notes without listing stale paths."
+  (when (and (fboundp 'mm-library-open) (fboundp 'mm-notes-file-p))
+    (let (entries)
+      (catch 'enough
+        (dolist (file recentf-list)
+          (when (and (not (file-remote-p file)) (mm-notes-file-p file)
+                     (file-exists-p file))
+            (let ((path file))
+              (push (list (mm-home--file-label path)
+                          (lambda () (mm-library-open path)) path) entries))
+            (when (= 3 (length entries)) (throw 'enough t)))))
+      (mm-home--insert-list "Continue reading" (nreverse entries)))))
 
 ;;; Drawing
 
@@ -81,7 +98,8 @@ drawn; the button is hidden when it returns nil."
    'mouse-face 'highlight
    'help-echo help
    'follow-link t
-   'action (lambda (_) (funcall action))))
+   'action (lambda (_)
+             (if (commandp action) (call-interactively action) (funcall action)))))
 
 (defun mm-home--insert-grid (items)
   "Insert ITEMS, a list of (LABEL ACTION HELP), as rows of buttons."
@@ -149,6 +167,7 @@ drawn; the button is hidden when it returns nil."
     (insert "\n " (propertize "Mobilemacs" 'face 'mm-home-title) "\n")
     (dolist (group mm-home-groups)
       (when-let* ((actions (mm-home--visible-actions group)))
+        (when (equal group "Notes") (mm-home--resume))
         (insert "\n " (propertize group 'face 'mm-home-heading) "\n\n")
         (mm-home--insert-grid
          (mapcar (lambda (a)

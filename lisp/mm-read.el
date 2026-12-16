@@ -34,6 +34,10 @@ t means every file, `notes' only files under `org-directory', nil none."
   :type 'boolean
   :group 'mobilemacs)
 
+;; Desktop Helheim embeds an absolute macOS master path in some Org files.
+;; The phone renders local blocks and never needs that machine's path.
+(add-to-list 'ignored-local-variables 'typst-preview--master-file)
+
 ;;; Read-only by default
 
 (defun mm-read--wanted-p ()
@@ -192,6 +196,13 @@ drawer reappears in edit mode."
                                      (fboundp 'mm-notes-file-p)
                                      (mm-notes-file-p buffer-file-name))))
           (mm-typst-show))
+        ;; OJS runs in Quarto's browser runtime.  Offer the HTML view above.
+        (org-babel-map-src-blocks nil
+          (when (member (downcase lang) '("ojs" "observablejs"))
+            (let ((ov (make-overlay beg-block end-block)))
+              (overlay-put ov 'mm-reader t)
+              (overlay-put ov 'display
+                           (propertize "Interactive cell · view in HTML" 'face 'shadow)))))
         (goto-char (point-min))
         (let ((case-fold-search t))
           (while (re-search-forward
@@ -206,6 +217,7 @@ drawer reappears in edit mode."
   "Reading layout for an Org buffer."
   (mm-read--hide-file-drawer)
   (when buffer-file-name
+    (setq-local line-spacing 0.16)
     (add-hook 'read-only-mode-hook #'mm-read--render nil t)
     (add-hook 'after-revert-hook #'mm-read--render nil t))
   (when mm-read-variable-pitch

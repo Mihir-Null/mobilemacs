@@ -532,12 +532,10 @@ Show matches as `grep-mode' output relative to DIR."
 
 (with-eval-after-load 'mm-home
   (mm-home-add "Notes" "Set folder" #'mm-notes-set-directory #'mm-notes--directory-missing-p)
-  (mm-home-add "Notes" "Find note" #'mm-notes-find)
   (mm-home-add "Notes" "Today" #'mm-notes-today)
   (mm-home-add "Notes" "Capture" #'mm-notes-capture)
   (mm-home-add "Notes" "Agenda" #'mm-notes-agenda)
-  (mm-home-add "Notes" "Tasks" #'mm-notes-tasks)
-  (mm-home-add "Notes" "Search" #'mm-notes-search))
+  (mm-home-add "Notes" "Tasks" #'mm-notes-tasks))
 
 (provide 'mm-notes)
 ;;; mm-notes.el ends here

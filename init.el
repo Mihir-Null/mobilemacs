@@ -49,7 +49,8 @@
     mm-notes
     mm-completion
     mm-review
-    mm-agent)
+    mm-agent
+    mm-library)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 
