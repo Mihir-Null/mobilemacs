@@ -31,24 +31,33 @@
 
 (require 'mm-core)
 (require 'mm-platform)
+(require 'mm-ui)
 (require 'cl-lib)
 (require 'org)
 (require 'org-id)
-(require 'org-capture)
+(require 'org-agenda)
 (require 'org-attach)
 (require 'grep)
+(require 'text-property-search)
 
-(declare-function mm-home-add "mm-home")
+(declare-function mm-sync-eligible-p "mm-sync" (directory))
+(declare-function mm-sync-enable "mm-sync" (directory))
+(declare-function mm-sync-disable "mm-sync" ())
+(declare-function mm-sync-enabled-p "mm-sync" ())
+(declare-function mm-sync-now "mm-sync" ())
+(declare-function mm-sync-status "mm-sync" ())
+(declare-function mm-review-project "mm-review" (directory))
 (declare-function mm-library-open "mm-library" (file &optional pos))
 
 ;;; Where the notes are
 
 (defcustom mm-notes-directory
-  (cond ((mm-termux-home) (expand-file-name "Notes/" (mm-termux-home)))
+  (cond ((mm-termux-home) (expand-file-name "org/" (mm-termux-home)))
         ((and (stringp org-directory) (file-directory-p org-directory))
          org-directory)
         (t (expand-file-name "org/" mm-storage-root)))
-  "Primary notes directory for capture, daily notes and attachments."
+  "Primary folder for capture, tasks, agenda and attachments.
+Select a local Git checkout in the Notes panel to opt into sync."
   :type 'directory
   :group 'mobilemacs)
 
@@ -94,12 +103,52 @@
                         (not (mm-notes--excluded-p file root))))
                  (mm-notes-roots))))
 
+(defun mm-notes--primary-p (file)
+  "Whether FILE belongs to the primary notes folder."
+  (let ((root (mm-notes-directory)))
+    (and (file-in-directory-p file root)
+         ;; A nested reading collection still belongs to Library only.
+         (not (seq-some (lambda (dir)
+                          (and (file-directory-p dir)
+                               (not (file-equal-p root dir))
+                               (file-in-directory-p dir root)
+                               (file-in-directory-p file dir)))
+                        mm-notes-extra-directories)))))
+
+(defun mm-notes--sync-p ()
+  "Return non-nil if automatic sync is enabled for Notes."
+  (and (fboundp 'mm-sync-enabled-p) (mm-sync-enabled-p)))
+
+(defun mm-notes--eligible-p ()
+  "Whether the selected Notes folder can use automatic Git sync."
+  (and (fboundp 'mm-sync-eligible-p) (mm-sync-eligible-p (mm-notes-directory))))
+
+(defun mm-notes--offer-sync ()
+  "Offer automatic Git sync only on explicit user action."
+  (cond ((mm-notes--sync-p) (message "Notes sync is already enabled"))
+        ((not (mm-notes--eligible-p))
+         (message "Choose the root of a local Git clone to sync Notes"))
+        ((yes-or-no-p
+          (format "Automatically commit and push Org files saved in %s (including saves on focus loss) and pull fast-forwards? Sync pauses on conflicts. "
+                  (abbreviate-file-name (mm-notes-directory))))
+         (mm-sync-enable (mm-notes-directory)))))
+
 (defun mm-notes-set-directory (directory)
-  "Use DIRECTORY for notes from now on, and save that choice."
-  (interactive "DNotes folder: ")
-  (customize-save-variable 'mm-notes-directory (file-name-as-directory directory))
+  "Select DIRECTORY for Notes.  Ask separately before enabling Git sync."
+  (interactive
+   (list (read-directory-name "Notes folder: "
+                              (if-let* ((home (mm-termux-home)))
+                                  (expand-file-name "org/" home)
+                                (mm-notes-directory)) nil t)))
+  (setq directory (file-name-as-directory (expand-file-name directory)))
+  (unless (file-directory-p directory) (user-error "Select an existing folder"))
+  (when (and (mm-notes--sync-p) (not (file-equal-p directory (mm-notes-directory))))
+    (mm-sync-disable))
+  (customize-save-variable 'mm-notes-directory directory)
   (mm-notes--apply-directory)
-  (mm-notes-update-index t))
+  (mm-notes-update-index t)
+  (mm-notes--offer-sync)
+  (when (derived-mode-p 'mm-notes-mode) (mm-notes-panel)))
 
 (defun mm-notes--apply-directory ()
   "Point Org at `mm-notes-directory'."
@@ -114,7 +163,10 @@
   (when (< 4 (length id))
     (format "%s/%s" (substring id 0 4) id)))
 
-(setq org-id-method 'ts
+(setq org-todo-keywords '((sequence "MAYBE" "TODO" "NEXT" "WAIT" "HOLD" "STRT"
+                                    "|" "DONE" "CANCELLED")
+                          (sequence "READ" "|" "DONE"))
+      org-id-method 'ts
       org-id-ts-format mm-notes-id-format
       org-id-link-to-org-use-id 'create-if-interactive
       org-id-locations-file (mm-var-file "org-id-locations")
@@ -160,7 +212,7 @@ NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
 (defun mm-notes--scan-buffer (file)
   "Scan the current buffer, the contents of FILE, for the index."
   (let ((case-fold-search t)
-        nodes links title first-heading file-id)
+        nodes links tasks title first-heading file-id)
     (goto-char (point-min))
     (setq first-heading (if (re-search-forward "^\\*+[ \t]" nil t)
                             (match-beginning 0)
@@ -181,6 +233,8 @@ NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
       (while (re-search-forward mm-notes--heading-re nil t)
         (let ((heading (match-string-no-properties 2))
               (pos (match-beginning 0)))
+          (when (string-match-p "\\`\\(?:TODO\\|NEXT\\|WAIT\\|HOLD\\|STRT\\)\\b" heading)
+            (push (list pos heading) tasks))
           (save-excursion
             (forward-line 1)
             (when (looking-at mm-notes--drawer-id-re)
@@ -194,7 +248,7 @@ NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
       (push (cons (match-string-no-properties 1) (match-beginning 0)) links))
     (goto-char (point-min))
     (list :title title :file-id file-id :nodes (nreverse nodes)
-          :links (nreverse links)
+          :links (nreverse links) :tasks (nreverse tasks)
           :agenda (and (re-search-forward mm-notes--agenda-re nil t) t))))
 
 (defun mm-notes--scan-file (file)
@@ -252,8 +306,8 @@ Return the number of files read."
     (dolist (file files)
       (let ((entry (gethash file mm-notes--index))
             (mtime (file-attribute-modification-time (file-attributes file))))
-        ;; An old cache entry without a title needs a one-time refresh.
-        (unless (and (not force) (plist-get entry :title)
+        ;; Rebuild entries written before the task index was added.
+        (unless (and (not force) (plist-member entry :tasks)
                      (time-equal-p mtime (plist-get entry :mtime)))
           (mm-notes--forget-ids file entry)
           (setq entry (mm-notes--scan-file file)
@@ -328,11 +382,11 @@ headings have IDs.  Only genuine IDs are registered with Org."
     (nreverse result)))
 
 (defun mm-notes--agenda-files ()
-  "Indexed files that contain tasks or dates."
+  "Primary notes that contain tasks or dates."
   (let (files)
     (maphash (lambda (file entry)
-               (when (and (plist-get entry :agenda)
-                          (not (string-match-p "archive" file)))
+               (when (and (plist-get entry :agenda) (mm-notes--primary-p file)
+                          (not (string-match-p "archive" (file-relative-name file (mm-notes-directory)))))
                  (push file files)))
              mm-notes--index)
     (sort files #'string<)))
@@ -344,10 +398,19 @@ headings have IDs.  Only genuine IDs are registered with Org."
   (let ((slug (downcase (replace-regexp-in-string "[^[:alnum:]]+" "-" title))))
     (string-trim slug "-+" "-+")))
 
+(defun mm-notes--fresh-id ()
+  "Choose an unused timestamp even for successive captures in one second."
+  (let* ((time (current-time)) (id (format-time-string mm-notes-id-format time)) (tries 0))
+    (while (and (hash-table-p org-id-locations) (gethash id org-id-locations))
+      (when (> (cl-incf tries) 60) (user-error "Cannot generate a unique timestamp ID"))
+      (setq time (time-add time 1)
+            id (format-time-string mm-notes-id-format time)))
+    id))
+
 (defun mm-notes-create (title)
   "Create a note titled TITLE, named like the desktop names new notes."
   (interactive "sTitle: ")
-  (let* ((id (format-time-string mm-notes-id-format))
+  (let* ((id (mm-notes--fresh-id))
          (file (expand-file-name (concat id "--" (mm-notes--slug title) ".org")
                                  (mm-notes-directory))))
     (make-directory (file-name-directory file) t)
@@ -366,11 +429,19 @@ headings have IDs.  Only genuine IDs are registered with Org."
       (org-fold-show-context 'link-search))
     (recenter 0)))
 
-(defun mm-notes-find ()
-  "Open a note by title, or create one when no title matches."
+(defun mm-notes-find-primary ()
+  "Find or create a note in the primary folder."
+  (interactive)
+  (mm-notes-find t))
+
+(defun mm-notes-find (&optional primary)
+  "Find or create a note by title.  With PRIMARY, restrict to Notes."
   (interactive)
   (mm-notes-update-index)
-  (let* ((nodes (mm-notes-nodes))
+  (let* ((nodes (if primary
+                    (seq-filter (lambda (node) (mm-notes--primary-p (nth 2 node)))
+                                (mm-notes-nodes))
+                  (mm-notes-nodes)))
          (dir (mm-notes-directory))
          (table (make-hash-table :test #'equal)))
     (dolist (node nodes)
@@ -382,10 +453,11 @@ headings have IDs.  Only genuine IDs are registered with Org."
     (let* ((choice (completing-read "Note: " table nil nil))
            (node (gethash choice table)))
       (if node
-          (if (fboundp 'mm-library-open)
+          (if (and (not primary) (fboundp 'mm-library-open))
               (mm-library-open (nth 2 node) (nth 3 node))
             (mm-notes-visit (nth 2 node) (nth 3 node)))
-        (when (y-or-n-p (format "Create note \"%s\"? " choice))
+        (when (and (not (string-blank-p choice))
+                   (y-or-n-p (format "Create note \"%s\"? " choice)))
           (mm-notes-create choice))))))
 
 (defun mm-notes--current-id ()
@@ -427,50 +499,187 @@ headings have IDs.  Only genuine IDs are registered with Org."
   (expand-file-name (format-time-string "daily/%Y-%m-%d.org" time)
                     (mm-notes-directory)))
 
-(defun mm-notes--ensure-daily (&optional time)
-  "Create the daily note for TIME with the desktop's header if missing."
-  (let ((file (mm-notes-daily-file time)))
-    (unless (file-exists-p file)
-      (make-directory (file-name-directory file) t)
-      (with-temp-file file
-        (insert (format-time-string "#+title:    %A, %d %b %Y" time) "\n"
-                "#+category: daily\n\n")))
+(defun mm-notes--write (file edit)
+  "Apply EDIT in the live Org buffer for FILE, then save through normal hooks."
+  (unless (mm-notes--primary-p file) (user-error "Outside the Notes folder"))
+  (with-current-buffer (find-file-noselect file)
+    (unless (and (file-writable-p file) (verify-visited-file-modtime (current-buffer)))
+      (user-error "Check permissions or reload the changed file first"))
+    (when (and (buffer-modified-p)
+               (not (yes-or-no-p (format "Save existing edits in %s as well? " (buffer-name)))))
+      (user-error "Existing edits left untouched"))
+    (save-restriction
+      (widen)
+      (save-excursion
+        (let ((inhibit-read-only t))
+          (atomic-change-group (funcall edit))
+          (save-buffer))))))
+
+(defun mm-notes--daily (&optional heading)
+  "Create today's daily file when needed and optionally append HEADING."
+  (let ((file (mm-notes-daily-file)))
+    (make-directory (file-name-directory file) t)
+    (when (or heading (not (file-exists-p file)))
+      (let ((new (not (find-buffer-visiting file))))
+        (mm-notes--write
+         file (lambda ()
+                (goto-char (point-max))
+                (when (bobp)
+                  (insert ":PROPERTIES:\n:ID: " (mm-notes--fresh-id) "\n:END:\n"
+                          (format-time-string "#+title:    %A, %d %b %Y\n")
+                          "#+category: daily\n"))
+                (when heading
+                  (unless (bolp) (insert "\n"))
+                  (insert "\n* " heading "\n" (format-time-string "[%Y-%m-%d %a %H:%M]\n")))))
+        (when new
+          (with-current-buffer (find-buffer-visiting file) (read-only-mode 1)))))
     file))
 
 (defun mm-notes-today ()
   "Open today's daily note."
   (interactive)
-  (find-file (mm-notes--ensure-daily)))
+  (find-file (mm-notes--daily)))
 
-(defun mm-notes--capture-target ()
-  "Visit today's daily note at its end, for `org-capture'."
-  (set-buffer (find-file-noselect (mm-notes--ensure-daily)))
-  (when buffer-read-only (read-only-mode -1))
-  (widen)
-  (goto-char (point-max)))
+(defun mm-notes--capture (text task)
+  "Append TEXT to today's daily, as a TODO if TASK is non-nil."
+  (when (string-blank-p text) (user-error "Enter some text"))
+  (mm-notes--daily (concat (when task "TODO ") (string-trim text)))
+  (when (derived-mode-p 'mm-notes-mode) (mm-notes-panel))
+  (message "Saved to today's note"))
 
-(setq org-capture-templates
-      '(("n" "Note in today's daily" entry (function mm-notes--capture-target)
-         "* %?\n%U\n" :empty-lines-before 1)
-        ("t" "Task in today's daily" entry (function mm-notes--capture-target)
-         "* TODO %?\n%U\n" :empty-lines-before 1)))
+(defun mm-notes-capture (text)
+  "Save TEXT as a quick note."
+  (interactive "sCapture: ")
+  (mm-notes--capture text nil))
 
-(defun mm-notes-capture ()
-  "Write a quick note into today's daily note."
-  (interactive)
-  (org-capture nil "n"))
+(defun mm-notes-add-task (text)
+  "Add TEXT to today's tasks."
+  (interactive "sNew task: ")
+  (mm-notes--capture text t))
 
 (defun mm-notes-agenda ()
-  "Show this week's agenda."
+  "Show this week's agenda in the primary folder."
   (interactive)
   (mm-notes-update-index)
-  (org-agenda-list))
+  (if org-agenda-files
+      (let ((org-agenda-window-setup 'current-window))
+        (org-agenda-list))
+    (message "No tasks or dates in Notes")))
+
+;;; Notes and tasks
+
+(define-derived-mode mm-notes-mode special-mode "Notes"
+  "Read the primary notes dashboard or task list."
+  (setq-local mm-ui-tab 'notes))
+
+(defun mm-notes--complete (file pos heading)
+  "Mark HEADING at POS in FILE done only if the index still matches."
+  (unless (file-exists-p file) (user-error "Task moved. Refresh Notes"))
+  (mm-notes--write
+   file (lambda ()
+          (goto-char pos)
+          (unless (and (looking-at mm-notes--heading-re)
+                       (equal heading (match-string-no-properties 2))
+                       (org-get-todo-state))
+            (user-error "Task changed. Refresh Notes"))
+          (org-todo "DONE")))
+  (mm-notes-panel))
+
+(defun mm-notes--task (file pos heading)
+  "Offer actions for HEADING in FILE at POS."
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (mm-ui-heading "Task" (file-relative-name file (mm-notes-directory)))
+    (insert "  " (mm-notes--clean-heading heading) "\n\n")
+    (mm-ui-actions
+     (list (list "Open note" (lambda () (mm-notes-visit file pos)))
+           (list "Mark done" (lambda () (mm-notes--complete file pos heading)))
+           (list "Tasks" #'mm-notes-tasks)
+           (list "Notes" #'mm-notes-panel)))
+    (goto-char (point-min))))
+
+(defun mm-notes--task-rows (all)
+  "Start with recently saved notes, limiting to three tasks unless ALL."
+  (let ((count 0)
+        (recent (sort (copy-sequence org-agenda-files)
+                      (lambda (a b)
+                        (time-less-p (plist-get (gethash b mm-notes--index) :mtime)
+                                     (plist-get (gethash a mm-notes--index) :mtime))))))
+    (dolist (file recent)
+      (dolist (task (reverse (plist-get (gethash file mm-notes--index) :tasks)))
+        (when (or all (< count 3))
+          (pcase-let ((`(,pos ,heading) task)
+                      (path file))
+            (mm-ui-row (mm-notes--clean-heading heading)
+                       (file-relative-name path (mm-notes-directory))
+                       (lambda () (mm-notes--task path pos heading))))
+          (setq count (1+ count)))))
+    (when (zerop count)
+      (insert (propertize "  No open tasks.\n\n" 'face 'mm-ui-muted)))))
+
+(defun mm-notes--refresh-sync-status ()
+  "Update the sync label without interrupting task selection or scrolling."
+  (when-let* ((panel (get-buffer "*Notes*")))
+    (with-current-buffer panel
+      (when (derived-mode-p 'mm-notes-mode)
+        (save-excursion
+          (goto-char (point-min))
+          (when-let* ((match (text-property-search-forward 'mm-sync-label t t)))
+            (let ((inhibit-read-only t))
+              (delete-region (prop-match-beginning match) (prop-match-end match))
+              (insert (propertize (mm-sync-status) 'face 'mm-ui-muted 'mm-sync-label t)))))))))
+
+(add-hook 'mm-sync-status-change-hook #'mm-notes--refresh-sync-status)
+
+(defun mm-notes--sync-controls ()
+  "Offer controls for the primary notes repository."
+  (mm-ui-section "Sync")
+  (let ((eligible (mm-notes--eligible-p)))
+    (insert "  " (propertize (if (and eligible (fboundp 'mm-sync-status))
+                                 (mm-sync-status)
+                               "Choose a local Git clone to enable sync.")
+                             'face 'mm-ui-muted 'mm-sync-label eligible) "\n\n")
+    (mm-ui-actions
+     (append
+      (cond ((mm-notes--sync-p)
+             (list (list "Sync now" (lambda () (mm-sync-now) (mm-notes-panel)))
+                   (list "Pause" (lambda () (mm-sync-disable) (mm-notes-panel)))))
+            (eligible
+             (list (list "Enable sync" (lambda () (mm-notes--offer-sync) (mm-notes-panel))))))
+      (list (list "Set folder" #'mm-notes-set-directory))
+      (when (and eligible (fboundp 'mm-review-project))
+        (list (list "Git review" (lambda () (mm-review-project (mm-notes-directory))))))))))
+
+(defun mm-notes-panel (&optional all)
+  "Show Notes, or with ALL display the complete task list."
+  (interactive)
+  (mm-notes-update-index)
+  (switch-to-buffer (get-buffer-create "*Notes*"))
+  (mm-notes-mode)
+  (when (file-directory-p (mm-notes-directory))
+    (setq default-directory (mm-notes-directory)))
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (mm-ui-heading (if all "Tasks" "Notes") (mm-ui-path (mm-notes-directory)))
+    (mm-ui-actions
+     (if all
+         '(("Add task" mm-notes-add-task) ("Notes" mm-notes-panel))
+       '(("Today" mm-notes-today) ("Capture" mm-notes-capture)
+         ("Add task" mm-notes-add-task) ("Tasks" mm-notes-tasks)
+         ("Agenda" mm-notes-agenda) ("Find note" mm-notes-find-primary))))
+    (unless all
+      (let ((home (expand-file-name "Home.org" (mm-notes-directory))))
+        (when (gethash home mm-notes--index)
+          (mm-ui-row "Open index" "Home.org" (lambda () (mm-library-open home)))))
+      (mm-ui-section "Next tasks"))
+    (mm-notes--task-rows all)
+    (unless all (mm-notes--sync-controls))
+    (goto-char (point-min))))
 
 (defun mm-notes-tasks ()
-  "List open tasks."
+  "Show open tasks in the primary folder."
   (interactive)
-  (mm-notes-update-index)
-  (org-todo-list))
+  (mm-notes-panel t))
 
 (defun mm-notes-search (query)
   "Search all notes for literal QUERY with ripgrep or Lisp."
@@ -478,31 +687,37 @@ headings have IDs.  Only genuine IDs are registered with Org."
   (when (string-empty-p query) (user-error "Enter some text to search for"))
   (mm-notes-update-index)
   (let* ((files (hash-table-keys mm-notes--index))
-         (default-directory (or (car (mm-notes-roots)) default-directory))
+         (root (or (car (mm-notes-roots)) default-directory))
          ;; Passing the indexed paths keeps rg's scope identical to Lisp,
          ;; including ignored scratch files, even across overlapping roots.
-         (command (and files (mm-program-p "rg")
-                       (concat "rg -inHF --no-heading -- "
+         (command (and files
+                       (not (seq-some (lambda (path)
+                                        (or (string-prefix-p "/content/" path)
+                                            (file-remote-p path))) files))
+                       (mm-program-p "rg")
+                       (concat "rg -inHF --no-heading --no-config --color=never -- "
                                (mapconcat #'shell-quote-argument
                                           (cons query files) " ")))))
     ;; Stay well below the shell's single-argument limit on large libraries.
     (if (and command (< (string-bytes command) 65536))
-        (grep command)
-      (mm-notes--lisp-search query default-directory))))
+        (let ((default-directory root)) (grep command))
+      (mm-notes--lisp-search query root))))
 
 (defun mm-notes--lisp-search (query dir)
   "Search the indexed files for QUERY without external programs.
 Show matches as `grep-mode' output relative to DIR."
   (let ((buffer (get-buffer-create "*notes search*"))
-        (case-fold-search t)
         (count 0))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (erase-buffer)
+        (grep-mode)
+        (setq default-directory (file-name-as-directory dir))
         (insert (format "Search for \"%s\" in %s\n\n" query dir))
         (dolist (file (sort (hash-table-keys mm-notes--index) #'string<))
           (with-temp-buffer
             (insert-file-contents file)
+            (setq-local case-fold-search t)
             (while (search-forward query nil t)
               (let ((line (line-number-at-pos))
                     (text (buffer-substring-no-properties
@@ -511,11 +726,10 @@ Show matches as `grep-mode' output relative to DIR."
                 (with-current-buffer buffer
                   (insert (format "%s:%d:%s\n" (file-relative-name file dir) line text))))
               (forward-line 1))))
-        (insert (format "\n%d matches\n" count)))
-      (setq default-directory dir)
-      (grep-mode)
+        (insert (format "\n%d matches\n" count))
+        (set-buffer-modified-p nil))
       (goto-char (point-min)))
-    (pop-to-buffer buffer)))
+    (switch-to-buffer buffer)))
 
 ;;; Startup and touch entry points
 
@@ -525,17 +739,6 @@ Show matches as `grep-mode' output relative to DIR."
 ;; Scan once Emacs is idle, so startup stays fast.
 (run-with-idle-timer 2 nil (lambda () (with-demoted-errors "Notes index: %S"
                                         (mm-notes-update-index))))
-
-(defun mm-notes--directory-missing-p ()
-  "Return non-nil when the notes directory does not exist yet."
-  (not (file-directory-p (mm-notes-directory))))
-
-(with-eval-after-load 'mm-home
-  (mm-home-add "Notes" "Set folder" #'mm-notes-set-directory #'mm-notes--directory-missing-p)
-  (mm-home-add "Notes" "Today" #'mm-notes-today)
-  (mm-home-add "Notes" "Capture" #'mm-notes-capture)
-  (mm-home-add "Notes" "Agenda" #'mm-notes-agenda)
-  (mm-home-add "Notes" "Tasks" #'mm-notes-tasks))
 
 (provide 'mm-notes)
 ;;; mm-notes.el ends here
