@@ -18,7 +18,8 @@
 ;; Frame shape.  The tool bar goes to the bottom, near the thumbs and the
 ;; on-screen keyboard.  Scroll bars are useless with touch scrolling.
 (setq default-frame-alist
-      (append '((tool-bar-position . bottom)
+      (append '((tool-bar-lines . 0)
+                (tool-bar-position . bottom)
                 (vertical-scroll-bars . nil)
                 (horizontal-scroll-bars . nil))
               default-frame-alist))

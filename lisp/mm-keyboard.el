@@ -26,7 +26,7 @@
 (declare-function android-detect-keyboard "androidfns.c")
 (defvar touch-screen-display-keyboard)
 
-(defcustom mm-keyboard-key-row 'auto
+(defcustom mm-keyboard-key-row nil
   "Whether to show the key row (modifier bar plus extra keys).
 `auto' shows it on Android unless a hardware keyboard is attached."
   :type '(choice (const auto) (const t) (const nil))
@@ -130,6 +130,7 @@ Must run after `modifier-bar-mode' turns on, which resets the map."
   "Show or hide the key row for this session."
   (interactive)
   (setq mm-keyboard-key-row (not (bound-and-true-p modifier-bar-mode)))
+  (tool-bar-mode (if mm-keyboard-key-row 1 -1))
   (mm-keyboard-update-key-row))
 
 (add-hook 'window-setup-hook #'mm-keyboard-update-key-row)

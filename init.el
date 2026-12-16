@@ -38,6 +38,7 @@
 
 (defvar mm-modules
   '(mm-core
+    mm-ui
     mm-platform
     mm-touch
     mm-keyboard

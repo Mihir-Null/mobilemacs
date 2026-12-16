@@ -106,7 +106,7 @@ Add the Edit/Done button to the mode line in every file buffer."
         org-hide-emphasis-markers t
         org-pretty-entities t
         org-hide-leading-stars t
-        org-ellipsis " ▾"
+        org-ellipsis " ..."
         org-startup-folded 'showall
         org-cycle-hide-drawer-startup t
         org-startup-with-inline-images t
@@ -193,6 +193,7 @@ drawer reappears in edit mode."
         ;; Compile automatically only in the user's local note collections.
         (let ((mm-typst-enabled (and mm-typst-enabled buffer-file-name
                                      (not (file-remote-p buffer-file-name))
+                                     (not (string-prefix-p "/content/" buffer-file-name))
                                      (fboundp 'mm-notes-file-p)
                                      (mm-notes-file-p buffer-file-name))))
           (mm-typst-show))

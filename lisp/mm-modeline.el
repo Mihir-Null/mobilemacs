@@ -1,145 +1,86 @@
-;;; mm-modeline.el --- Mobilemacs: a tappable mode line -*- lexical-binding: t; -*-
-
-;;; Commentary:
-
-;; A short mode line for a narrow screen, where each part is a button:
-;;
-;;   ● notes.org  Org   ............   [Edit] [⋮] [✕]
-;;
-;;   ●/○/◌      modified, saved or read-only; tap to save
-;;   name       tap to switch buffer
-;;   mode       tap for the major mode's menu
-;;   [Edit]...  buffer-local buttons that modules add
-;;   ⋮          context menu at point
-;;   ✕          close the buffer
-;;
-;; The mode line is drawn taller than usual (a box in its own background
-;; colour), so the buttons are large enough to hit with a thumb.
+;;; mm-modeline.el --- Full-width touch navigation and document actions -*- lexical-binding: t; -*-
 
 ;;; Code:
 
-(require 'mm-core)
+(require 'mm-ui)
 (require 'mouse)
 
-(defface mm-mode-line-button
-  '((t :inherit mode-line-emphasis :weight bold))
-  "Face of buttons in the mode line."
-  :group 'mobilemacs)
-
-(defcustom mm-mode-line-padding 6
-  "Extra pixels above and below the mode line text, for tapping."
-  :type 'integer
-  :group 'mobilemacs)
+(declare-function mm-home "mm-home")
+(declare-function mm-home-more "mm-home")
+(declare-function mm-toolbar-back "mm-toolbar")
+(declare-function mm-library "mm-library")
+(declare-function mm-notes-panel "mm-notes")
+(declare-function mm-projects "mm-projects")
 
 (defvar-local mm-mode-line-buttons nil
-  "Buffer-local mode line buttons: list of (LABEL COMMAND HELP).
-LABEL may also be a function returning the label, or nil to hide it.")
+  "Extra document actions (LABEL COMMAND HELP).  LABEL may be a function.")
 
 (defun mm-mode-line-add-button (label command help)
-  "Add a mode line button LABEL running COMMAND with HELP, in this buffer."
+  "Register a document LABEL for COMMAND with HELP in this buffer."
   (setq mm-mode-line-buttons
-        (append (seq-remove (lambda (b) (eq (nth 1 b) command))
-                            mm-mode-line-buttons)
+        (append (seq-remove (lambda (b) (eq command (cadr b))) mm-mode-line-buttons)
                 (list (list label command help)))))
 
-(defun mm-mode-line-button (label command help)
-  "Return mode line text LABEL that runs COMMAND when tapped.
-HELP is shown as a tooltip."
-  (propertize (concat " " label " ")
-              'face 'mm-mode-line-button
-              'mouse-face 'mode-line-highlight
-              'help-echo help
-              'local-map (make-mode-line-mouse-map 'mouse-1 command)))
-
-;;; Commands behind the buttons
-
-(defun mm-mode-line-save-or-show ()
-  "Save the buffer if modified."
+(defun mm-mode-line-menu ()
+  "Show actions for the current buffer without losing the selection."
   (interactive)
-  (if (and buffer-file-name (buffer-modified-p))
-      (save-buffer)
-    (message "%s" (or buffer-file-name (buffer-name)))))
+  (popup-menu
+   (easy-menu-create-menu
+    (buffer-name)
+    '(["Switch buffer" switch-to-buffer t]
+      ["Find file" find-file t]
+      ["Save" save-buffer buffer-file-name]
+      ["Undo" undo-only (not buffer-read-only)]
+      ["Context menu" context-menu-open t]
+      ["Show keyboard" mm-keyboard-show t]
+      ["Toggle extra keys" mm-keyboard-toggle-key-row t]
+      ["Run command" execute-extended-command t]
+      ["Close buffer" kill-current-buffer t]))))
 
-(defun mm-mode-line-mode-menu (event)
-  "Show the major mode's menu at the mode line position of EVENT."
-  (interactive "e")
-  (popup-menu (mouse-menu-major-mode-map) event))
+(defconst mm-mode-line-tabs
+  '(("Home" mm-home home) ("Library" mm-library library)
+    ("Projects" mm-projects projects) ("Notes" mm-notes-panel notes)))
 
-(defun mm-mode-line-context-menu ()
-  "Open the context menu at point."
-  (interactive)
-  (context-menu-open))
+(defun mm-mode-line--items ()
+  "Choose navigation on panels, document commands everywhere else."
+  (if mm-ui-tab
+      mm-mode-line-tabs
+    (append '(("Back" mm-toolbar-back))
+            (delq nil
+                  (mapcar (lambda (button)
+                            (let ((label (car button)))
+                              (when (functionp label) (setq label (funcall label)))
+                              (when label (list label (cadr button) nil (nth 2 button)))))
+                          mm-mode-line-buttons))
+            (unless mm-mode-line-buttons '(("Buffers" switch-to-buffer)))
+            '(("More" mm-mode-line-menu) ("Home" mm-home)))))
 
-(defun mm-mode-line-close ()
-  "Kill the current buffer, asking first if it has unsaved changes."
-  (interactive)
-  (kill-current-buffer))
+(defun mm-mode-line--bar ()
+  "Lay out equal touch targets, with no dependency on icon fonts."
+  (let* ((items (mm-mode-line--items))
+         (width (/ (- (window-pixel-width) 2) (length items))))
+    (mapconcat
+     (lambda (item)
+       (let* ((command (nth 1 item))
+              (map (make-mode-line-mouse-map 'mouse-1 command))
+              (label (car item))
+              (face (if (and mm-ui-tab (eq mm-ui-tab (nth 2 item)))
+                        'mm-ui-primary 'mm-ui-secondary)))
+         (define-key map [mode-line mouse-2] command)
+         (when (> (mm-ui--width (propertize label 'face face)) (- width 3))
+           (setq face (list :height 0.8 :inherit face)))
+         (propertize (mm-ui--center label width face 2.65)
+                     'local-map map 'mouse-face 'highlight
+                     'help-echo (or (nth 3 item) label))))
+     items "")))
 
-;;; Segments
-
-(defun mm-mode-line--state ()
-  "Segment: modified state."
-  (let ((modified (and (buffer-file-name) (buffer-modified-p))))
-    (propertize (cond (buffer-read-only " ◌ ") (modified " ● ") (t " ○ "))
-                'help-echo (cond (buffer-read-only "Read-only")
-                                 (modified "Modified: tap to save")
-                                 (t "Saved"))
-                'mouse-face 'mode-line-highlight
-                'local-map (make-mode-line-mouse-map
-                            'mouse-1 #'mm-mode-line-save-or-show))))
-
-(defun mm-mode-line--name-width ()
-  "Columns left for the buffer name once the other segments are drawn."
-  (max 6 (- (window-total-width)
-            3                                   ; state
-            (string-width (mm-mode-line--mode))
-            (string-width (mm-mode-line--buttons))
-            2)))
-
-(defun mm-mode-line--name ()
-  "Segment: buffer name."
-  (propertize (concat (truncate-string-to-width
-                       (buffer-name) (mm-mode-line--name-width) nil nil "…")
-                      " ")
-              'face 'mode-line-buffer-id
-              'help-echo "Tap to switch buffer"
-              'mouse-face 'mode-line-highlight
-              'local-map (make-mode-line-mouse-map 'mouse-1 #'switch-to-buffer)))
-
-(defun mm-mode-line--mode ()
-  "Segment: major mode name."
-  (propertize (concat " " (format-mode-line mode-name) " ")
-              'help-echo "Tap for this mode's menu"
-              'mouse-face 'mode-line-highlight
-              'local-map (make-mode-line-mouse-map
-                          'mouse-1 #'mm-mode-line-mode-menu)))
-
-(defun mm-mode-line--buttons ()
-  "Segment: buffer-local buttons, then the global ⋮ and ✕."
-  (concat
-   (mapconcat (lambda (b)
-                (let ((label (if (functionp (car b)) (funcall (car b)) (car b))))
-                  (if label (mm-mode-line-button label (nth 1 b) (nth 2 b)) "")))
-              mm-mode-line-buttons "")
-   (mm-mode-line-button "⋮" #'mm-mode-line-context-menu "Menu for the text at point")
-   (mm-mode-line-button "✕" #'mm-mode-line-close "Close this buffer")))
-
-(setq-default
- mode-line-format
- '((:eval (mm-mode-line--state))
-   (:eval (mm-mode-line--name))
-   (:eval (mm-mode-line--mode))
-   " "
-   (:eval (mm-mode-line--buttons))))
+(setq-default mode-line-format '((:eval (mm-mode-line--bar))))
 
 (defun mm-mode-line-apply-padding (&rest _)
-  "Give the mode line faces a box of their own colour, to make them taller."
+  "Remove the desktop bevel around the navigation bar."
   (dolist (face '(mode-line mode-line-active mode-line-inactive))
     (when (facep face)
-      (let ((bg (face-background face nil t)))
-        (set-face-attribute face nil
-                            :box (list :line-width (cons 1 mm-mode-line-padding)
-                                       :color bg :style nil))))))
+      (set-face-attribute face nil :box nil :overline nil :underline nil))))
 
 (mm-mode-line-apply-padding)
 (add-hook 'enable-theme-functions #'mm-mode-line-apply-padding)
