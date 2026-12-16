@@ -20,8 +20,8 @@
       (abbreviate-file-name path))))
 
 (defface mm-ui-surface
-  '((((background dark)) :background "#10141b" :foreground "#e3e8f1")
-    (t :background "#f7f9ff" :foreground "#191c23"))
+  '((((background dark)) :inherit variable-pitch :background "#10141b" :foreground "#e3e8f1")
+    (t :inherit variable-pitch :background "#f7f9ff" :foreground "#191c23"))
   "Panel background." :group 'mobilemacs)
 
 (defface mm-ui-title
@@ -39,13 +39,13 @@
   "Section heading." :group 'mobilemacs)
 
 (defface mm-ui-primary
-  '((((background dark)) :background "#aac7ff" :foreground "#062e62" :weight bold)
-    (t :background "#2659a6" :foreground "#ffffff" :weight bold))
+  '((((background dark)) :inherit variable-pitch :background "#aac7ff" :foreground "#062e62" :weight bold)
+    (t :inherit variable-pitch :background "#2659a6" :foreground "#ffffff" :weight bold))
   "Primary control." :group 'mobilemacs)
 
 (defface mm-ui-secondary
-  '((((background dark)) :background "#293c56" :foreground "#dae7ff")
-    (t :background "#dae7ff" :foreground "#153561"))
+  '((((background dark)) :inherit variable-pitch :background "#293c56" :foreground "#dae7ff")
+    (t :inherit variable-pitch :background "#dae7ff" :foreground "#153561"))
   "Secondary control." :group 'mobilemacs)
 
 (defface mm-ui-card

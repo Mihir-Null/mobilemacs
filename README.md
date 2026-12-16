@@ -74,7 +74,27 @@ Open **Notes** for Today, Capture, Add task, Tasks, Agenda and Find note. If the
 
 The new panels use native Emacs faces and text buttons. They work without SVG support, a Nerd Font or an extra UI package. **Home → More → Extra keys** toggles the old controls for the session. The old layout used two separate, left-aligned native bars, one for modifiers and arrows and one for commands.
 
-For a personal font, put extracted `.ttf` files directly in **Emacs** `~/fonts/`. From paired Termux the same folder is `/data/data/org.gnu.emacs/files/fonts/`. Create it with `mkdir -p /data/data/org.gnu.emacs/files/fonts`. Fully quit and relaunch the app, then use `M-x set-frame-font` to try the installed family. The old boxes for U+25CC, U+22EE and U+2715 were missing Unicode symbols. A font such as DejaVu Sans covers them. See [Emacs 31.1 Android fonts](https://github.com/emacs-mirror/emacs/blob/emacs-31.1/doc/emacs/android.texi#L1061-L1077).
+### Install the recommended fonts
+
+Save your work and quit Emacs with `M-x save-buffers-kill-emacs`. From **paired Termux** run these commands after updating the checkout.
+
+```sh
+pkg install -y curl ttf-dejavu &&
+bash ~/mobilemacs/scripts/install-fonts-termux.sh
+```
+
+Reopen Emacs and tap **Home → More → Fonts** to check the active families. You can also run `M-x mm-fonts-status`.
+
+| Where | Preferred family |
+|---|---|
+| Code, Org source blocks and tables | JetBrainsMono Nerd Font Mono |
+| Note prose | DejaVu Serif |
+| Buttons, headings on panels and navigation | Roboto from Android |
+| Unicode math operators and arrows in plain prose | DejaVu Sans |
+
+The [installer](scripts/install-fonts-termux.sh) verifies the SHA-256 hashes of the four fixed-width styles from [Nerd Fonts v3.5.1](https://github.com/ryanoasis/nerd-fonts/tree/v3.5.1/patched-fonts/JetBrainsMono/Ligatures) and copies the regular, bold, italic or oblique, and bold italic or oblique styles of both DejaVu families from Termux. It writes only to the [Emacs user font folder](https://github.com/emacs-mirror/emacs/blob/emacs-31.1/doc/emacs/android.texi#L1061-L1077) at `/data/data/org.gnu.emacs/files/fonts/`. Android system fonts and the Termux terminal theme stay unchanged.
+
+If you skip installation, Mobilemacs uses available alternatives. On Android it keeps the built-in Noto Serif mapping until it detects DejaVu Serif. To change the choices, copy `mm-font-families` from [mm-fonts.el](lisp/mm-fonts.el) into `private.el` as a `setq` and edit the preference order. Exported HTML, PDFs and rendered Typst images retain their own typography.
 
 ## Reading notes and exports
 
