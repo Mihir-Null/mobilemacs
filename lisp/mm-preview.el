@@ -63,6 +63,7 @@ Only open trusted HTML.  Its JavaScript can load external resources."
   (interactive "fExport: ")
   (setq file (expand-file-name file))
   (unless (and (not (file-remote-p file))
+               (not (string-prefix-p "/content/" file))
                (file-regular-p file) (file-readable-p file))
     (user-error "Preview needs a readable local file"))
   (pcase (downcase (or (file-name-extension file) ""))
