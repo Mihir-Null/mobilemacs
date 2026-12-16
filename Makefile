@@ -8,6 +8,8 @@ test:            ## Load the config in batch and run every ERT test
 	$(BATCH) -l tests/run.el
 
 test-offline:    ## Same, without installing packages
+	python3 tests/test_preview.py
+	bash tests/install.sh
 	MOBILEMACS_NO_INSTALL=1 $(BATCH) -l tests/run.el
 
 test-gui:        ## Feed touch gestures to a real frame (needs xvfb-run)
