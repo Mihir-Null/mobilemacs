@@ -52,7 +52,8 @@
     mm-review
     mm-agent
     mm-library
-    mm-projects)
+    mm-projects
+    mm-sync)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
 
