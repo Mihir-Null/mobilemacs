@@ -33,6 +33,8 @@
 (declare-function gptel-api-key-from-auth-source "gptel")
 (declare-function agent-shell-anthropic-start-claude-code "agent-shell-anthropic")
 (declare-function mm-home-add "mm-home")
+(declare-function mm-review-local-p "mm-review")
+(declare-function mm-review--git "mm-review")
 (defvar gptel-backend)
 (defvar gptel-model)
 (defvar gptel-default-mode)
@@ -166,17 +168,15 @@ With WHOLE, use the entire buffer when there is no selection."
   "Draft a review of tracked changes against HEAD.  Pick a project from Home."
   (interactive)
   (unless (mm-program-p "git") (user-error "git is not available"))
-  (let* ((default-directory (if (derived-mode-p 'mm-home-mode)
-                                (read-directory-name "Review repository: " nil nil t)
-                              default-directory))
-         (diff (with-temp-buffer
-                 (unless (equal 0 (process-file "git" nil '(t nil) nil
-                                                "diff" "--no-ext-diff" "--no-color"
-                                                "HEAD" "--"))
-                   (user-error "Cannot read Git diff.  Check the repo and HEAD"))
-                 (buffer-string))))
-    (when (string-empty-p diff) (user-error "No tracked changes against HEAD"))
-    (mm-agent--draft "Review diff" (format mm-agent-review-prompt "diff") diff)))
+  (require 'mm-review)
+  (let ((default-directory (if (derived-mode-p 'mm-home-mode)
+                               (read-directory-name "Review repository: " nil nil t)
+                             default-directory)))
+    (unless (mm-review-local-p default-directory)
+      (user-error "Review changes in a local Git checkout"))
+    (let ((diff (mm-review--git "diff" "--no-ext-diff" "--no-textconv" "HEAD" "--")))
+      (when (string-empty-p diff) (user-error "No tracked changes against HEAD"))
+      (mm-agent--draft "Review diff" (format mm-agent-review-prompt "diff") diff))))
 
 (defun mm-agent-shell ()
   "Start a Claude Code session through agent-shell (needs Termux Node)."
