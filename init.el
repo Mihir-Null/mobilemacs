@@ -21,10 +21,6 @@
 (make-directory (file-name-directory custom-file) t)
 (load custom-file t t)
 
-;; A file named private.el next to init.el is loaded before the modules,
-;; so it can set any `mm-' option.  It is ignored by git.
-(load (expand-file-name "private.el" mm-root) t t)
-
 ;;; Packages
 ;;
 ;; Plain package.el.  Modules ask for a package with `mm-package'
@@ -56,6 +52,10 @@
     mm-agent)
   "Modules to load from lisp/, in order.
 Remove one in private.el to turn that feature off.")
+
+;; A file named private.el next to init.el is loaded before the modules,
+;; so it can set any `mm-' option.  It is ignored by git.
+(load (expand-file-name "private.el" mm-root) t t)
 
 (defvar mm-load-errors nil
   "Alist of (MODULE . ERROR-MESSAGE) for modules that failed to load.")

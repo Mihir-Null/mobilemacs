@@ -31,8 +31,13 @@
   "Termux's program directory, as seen from the Android port.")
 
 (when (and (eq system-type 'android) (file-executable-p mm-termux-bin))
-  (setenv "PATH" (concat mm-termux-bin ":" (getenv "PATH")))
-  (push mm-termux-bin exec-path))
+  (setenv "PREFIX" (directory-file-name (file-name-directory mm-termux-bin)))
+  (setenv "PATH" (mapconcat #'identity
+                            (cons mm-termux-bin
+                                  (delete mm-termux-bin
+                                          (split-string (or (getenv "PATH") "") ":" t)))
+                            ":"))
+  (setq exec-path (cons mm-termux-bin (delete mm-termux-bin exec-path))))
 
 (setq inhibit-startup-screen t)
 
