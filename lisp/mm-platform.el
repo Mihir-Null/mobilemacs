@@ -16,6 +16,8 @@
 (require 'mm-core)
 
 (defvar mm-termux-bin)                  ; early-init.el
+(defvar explicit-shell-file-name)
+(declare-function ansi-term "term")
 (defvar android-pass-multimedia-buttons-to-system)
 (defvar ls-lisp-use-insert-directory-program)
 (defvar ls-lisp-dirs-first)
@@ -34,6 +36,29 @@
   (and (boundp 'mm-termux-bin)
        (member mm-termux-bin exec-path)
        t))
+
+(defun mm-termux-home ()
+  "Termux home when paired, without changing the Emacs home directory."
+  (when (and (mm-android-p) (mm-termux-p))
+    "/data/data/com.termux/files/home/"))
+
+(defun mm-termux--shells ()
+  "Use Bash for scripts, and Zsh for interactive use when installed."
+  (let ((bash (expand-file-name "bash" mm-termux-bin))
+        (zsh (expand-file-name "zsh" mm-termux-bin)))
+    (when (file-executable-p bash)
+      (setq shell-file-name bash))
+    (setq explicit-shell-file-name
+          (if (file-executable-p zsh) zsh shell-file-name))))
+
+(defun mm-termux-shell ()
+  "Start a terminal with Termux's HOME so Zsh can load its own rc files."
+  (interactive)
+  (let ((default-directory (or (mm-termux-home) (user-error "Pair Termux first")))
+        (process-environment (copy-sequence process-environment)))
+    (setenv "HOME" (directory-file-name default-directory))
+    (setenv "SHELL" explicit-shell-file-name)
+    (ansi-term explicit-shell-file-name "Termux")))
 
 (defun mm-program-p (program)
   "Return non-nil when PROGRAM is on `exec-path'."
@@ -63,15 +88,15 @@
   (keymap-global-set "<volume-up>" #'scroll-down-command)
   (keymap-global-set "<volume-down>" #'scroll-up-command)
 
-  ;; Termux's bash for M-x shell and shell-command, when paired.
-  (when (mm-termux-p)
-    (setq shell-file-name (expand-file-name "bash" mm-termux-bin)))
+  (when (mm-termux-p) (mm-termux--shells))
 
   ;; Other apps' "Open with Emacs" and org-protocol go through the server.
   (require 'server)
-  (unless (server-running-p) (server-start))
+  (with-demoted-errors "Emacs server: %S"
+    (unless (server-running-p) (server-start)))
 
-  (setq default-directory mm-storage-root))
+  (when-let* ((home (mm-termux-home)) ((file-accessible-directory-p home)))
+    (setq default-directory home)))
 
 (provide 'mm-platform)
 ;;; mm-platform.el ends here

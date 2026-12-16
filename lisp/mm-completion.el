@@ -30,21 +30,27 @@
       read-buffer-completion-ignore-case t
       read-file-name-completion-ignore-case t)
 
-(unless (mm-package vertico
-          (setq vertico-count 8
-                vertico-resize nil
-                vertico-cycle t)
-          (vertico-mode 1)
-          (require 'vertico-mouse)
-          (vertico-mouse-mode 1))
-  (fido-vertical-mode 1))
+(defcustom mm-install-completion-packages (not (mm-android-p))
+  "Download completion packages at startup.  Android starts offline by default."
+  :type 'boolean
+  :group 'mobilemacs)
 
-(mm-package orderless
-  (setq completion-styles '(orderless basic)
-        completion-category-overrides '((file (styles basic partial-completion)))))
+(let ((mm-install-packages (and mm-install-packages mm-install-completion-packages)))
+  (unless (mm-package vertico
+            (setq vertico-count 8
+                  vertico-resize nil
+                  vertico-cycle t)
+            (vertico-mode 1)
+            (require 'vertico-mouse)
+            (vertico-mouse-mode 1))
+    (fido-vertical-mode 1))
 
-(mm-package marginalia
-  (marginalia-mode 1))
+  (mm-package orderless
+    (setq completion-styles '(orderless basic)
+          completion-category-overrides '((file (styles basic partial-completion)))))
+
+  (mm-package marginalia
+    (marginalia-mode 1)))
 
 ;; Prompts expect typing: bring up the keyboard.
 (defun mm-completion--show-keyboard ()

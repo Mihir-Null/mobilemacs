@@ -87,5 +87,44 @@
         (sit-for 0.05)
         (should menu-opened)))))
 
+(ert-deftest mm-gesture-header-action ()
+  (mm-gesture--in-buffer "tap the header"
+    (let (called)
+      (setq-local header-line-format
+                  (mm-library--button "Explain" (lambda () (interactive) (setq called t))))
+      (redisplay t)
+      (let* ((pos (posn-at-x-y 16 6 (selected-window)))
+             (string (posn-string pos))
+             (map (get-text-property (cdr string) 'local-map (car string))))
+        (should (eq (posn-area pos) 'header-line))
+        (catch 'input-event
+          (touch-screen-handle-touch (list 'touchscreen-begin (cons 0 pos)) 'header-line))
+        (let ((mouse (catch 'input-event
+                       (touch-screen-handle-touch (list 'touchscreen-end (cons 0 pos))
+                                                  'header-line))))
+          (funcall (lookup-key map (vector 'header-line (car mouse))) mouse)
+          (should called))))))
+
+(ert-deftest mm-gesture-bottom-bar-uses-all-four-quarters ()
+  (mm-gesture--in-buffer "Panels"
+    (setq-local mm-ui-tab 'home)
+    (force-mode-line-update)
+    (redisplay t)
+    (let ((w (window-pixel-width))
+          (y (- (window-pixel-height) (/ (window-mode-line-height) 2))))
+      (cl-loop for action in '(mm-home mm-library mm-projects mm-notes-panel)
+               for x in '(1 3 5 7)
+               for pos = (mm-gesture--posn (/ (* x w) 8) y)
+               for str = (posn-string pos)
+               for map = (and str (get-text-property (cdr str) 'local-map (car str)))
+               do (should (eq (posn-area pos) 'mode-line))
+               (catch 'input-event
+                 (touch-screen-handle-touch (list 'touchscreen-begin (cons 0 pos)) 'mode-line))
+               (let ((event (catch 'input-event
+                              (touch-screen-handle-touch (list 'touchscreen-end (cons 0 pos))
+                                                         'mode-line))))
+                 (should (memq (car event) '(mouse-1 mouse-2)))
+                 (should (eq action (lookup-key map (vector 'mode-line (car event))))))))))
+
 (provide 'mm-gesture-tests)
 ;;; mm-gesture-tests.el ends here

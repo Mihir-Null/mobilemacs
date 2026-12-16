@@ -76,7 +76,7 @@ window, or go to the previous buffer."
 (add-hook 'enable-theme-functions (lambda (&rest _) (mm-toolbar-rebuild)) 90)
 
 (setq tool-bar-always-show-default t)
-(tool-bar-mode 1)
+(tool-bar-mode (if (bound-and-true-p mm-keyboard-key-row) 1 -1))
 
 (provide 'mm-toolbar)
 ;;; mm-toolbar.el ends here
