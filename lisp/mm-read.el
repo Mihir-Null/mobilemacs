@@ -15,9 +15,11 @@
 ;;; Code:
 
 (require 'mm-core)
+(require 'face-remap)
 (require 'mm-modeline)
 (require 'mm-typst)
 (declare-function mm-notes-file-p "mm-notes")
+(declare-function mm-fonts-read "mm-fonts")
 
 (defvar touch-screen-set-point-commands)
 
@@ -139,7 +141,7 @@ Elsewhere, or while editing, move point like `mouse-set-point'."
   (add-to-list 'touch-screen-set-point-commands #'mm-read-org-tap))
 
 (defun mm-read--fixed-pitch-faces ()
-  "Keep code, tables and metadata monospaced under `variable-pitch-mode'."
+  "Keep code, tables and metadata monospaced in proportional prose."
   (dolist (face '(org-block org-block-begin-line org-block-end-line org-code
                   org-verbatim org-table org-formula org-meta-line
                   org-property-value org-special-keyword org-drawer
@@ -147,12 +149,8 @@ Elsewhere, or while editing, move point like `mouse-set-point'."
                   markdown-code-face markdown-pre-face markdown-table-face
                   markdown-inline-code-face))
     (when (facep face)
-      (set-face-attribute face nil :inherit
-                          (delete-dups
-                           (cons 'fixed-pitch
-                                 (remq 'unspecified
-                                       (ensure-list
-                                        (face-attribute face :inherit nil 'default)))))))))
+      ;; Keep the theme's colors and the buffer's code face on theme switches.
+      (face-remap-add-relative face 'fixed-pitch))))
 
 (defvar org-mode-map)
 (with-eval-after-load 'org
@@ -221,11 +219,16 @@ drawer reappears in edit mode."
     (setq-local line-spacing 0.16)
     (add-hook 'read-only-mode-hook #'mm-read--render nil t)
     (add-hook 'after-revert-hook #'mm-read--render nil t))
+  (mm-read--prose-setup))
+
+(defun mm-read--prose-setup ()
+  "Select the reading face while keeping tables and code fixed-width."
   (when mm-read-variable-pitch
     (mm-read--fixed-pitch-faces)
-    (variable-pitch-mode 1)))
+    (if (fboundp 'mm-fonts-read) (mm-fonts-read) (variable-pitch-mode 1))))
 
 (add-hook 'org-mode-hook #'mm-read--org-setup)
+(add-hook 'markdown-mode-hook #'mm-read--prose-setup)
 
 (provide 'mm-read)
 ;;; mm-read.el ends here
