@@ -10,6 +10,7 @@
 (defmacro mm-notes-test--with-notes (&rest body)
   "Run BODY with the fixture notes as the notes directory."
   `(let ((mm-notes-directory (expand-file-name "tests/fixtures/notes/" mm-test-root))
+         (mm-notes-extra-directories nil)
          (mm-notes--index (make-hash-table :test #'equal))
          (mm-notes--index-file (make-temp-file "mm-index-"))
          (org-id-locations (make-hash-table :test #'equal)))
@@ -82,6 +83,76 @@
    (with-current-buffer "*notes search*"
      (should (string-match-p "emacs-on-android.org:[0-9]+:" (buffer-string)))
      (kill-buffer))))
+
+(defmacro mm-notes-test--with-library (&rest body)
+  "Run BODY with an extra Org repository and an isolated cache."
+  (declare (indent 0))
+  `(mm-notes-test--with-notes
+    (let* ((repo (file-name-as-directory (make-temp-file "Quantum notes " t)))
+           (note (expand-file-name "scratch/bacon-shor.org" repo))
+           (mm-notes-extra-directories (list repo repo (expand-file-name "missing" repo))))
+      (unwind-protect
+          (progn
+            (make-directory (file-name-directory note))
+            (with-temp-file note
+              (insert "#+title: Bacon–Shor\n* Gauge\n:PROPERTIES:\n:ID: gauge-1\n:END:\n"
+                      "A parity [test] with [[id:20261208T120000]].\n"))
+            ,@body)
+        (delete-directory repo t)))))
+
+(ert-deftest mm-notes-multiple-roots-and-plain-files ()
+  (mm-notes-test--with-library
+    (should (equal (mm-notes-roots) (list (mm-notes-directory) repo)))
+    (should (mm-notes-file-p note))
+    (should-not (mm-notes-file-p (expand-file-name "note.html" repo)))
+    (let ((plain (expand-file-name "template.org" repo)))
+      (with-temp-file plain (insert "* A plain heading\n"))
+      (should (= 2 (mm-notes-update-index)))
+      (let ((nodes (mm-notes-nodes)))
+        (should (member (list "template" nil plain 1) nodes))
+        (should (member (list "Bacon–Shor" nil note 1) nodes))
+        (should (equal (cadr (assoc "Gauge" nodes)) "gauge-1"))
+        (should (= 2 (length (mm-notes-backlinks-of "20261208T120000"))))
+        (should (equal (gethash "gauge-1" org-id-locations) (abbreviate-file-name note)))
+        (should-not (gethash nil org-id-locations))
+        (should (= 0 (mm-notes-update-index)))
+        (let ((mm-notes-extra-directories nil))
+          (mm-notes-update-index)
+          (mm-notes--load-index)
+          (should-not (gethash "gauge-1" org-id-locations))
+          (should-not (assoc "template" (mm-notes-nodes))))))))
+
+(ert-deftest mm-notes-search-respects-extra-roots-and-exclusions ()
+  (mm-notes-test--with-library
+    (dolist (dir '("_extensions" "template_files" "_freeze" ".git" "org-attach"))
+      (let ((file (expand-file-name (concat dir "/copy.org") repo)))
+        (make-directory (file-name-directory file))
+        (with-temp-file file (insert "parity [test]"))
+        (should-not (mm-notes-file-p file))))
+    (let ((mm-notes-directory (expand-file-name "absent" repo)))
+      (cl-letf (((symbol-function 'mm-program-p) (lambda (_) nil)))
+        (save-window-excursion
+          (mm-notes-search "PARITY [test]")
+          (with-current-buffer "*notes search*"
+            (should (equal default-directory repo))
+            (should (string-match-p "scratch/bacon-shor.org:6:" (buffer-string)))
+            (should-not (string-match-p "copy.org" (buffer-string)))
+            (kill-buffer))))
+      (cl-letf (((symbol-function 'mm-program-p) (lambda (_) t))
+                ((symbol-function 'grep) #'identity))
+        (let ((command (mm-notes-search "parity [test]")))
+          (should (string-search (shell-quote-argument note) command))
+          (should-not (string-search "copy.org" command)))))))
+
+(ert-deftest mm-notes-secondary-save-refreshes-title-and-ids ()
+  (mm-notes-test--with-library
+    (mm-notes-update-index)
+    (with-temp-buffer
+      (setq buffer-file-name note)
+      (insert "#+title: Changed\n")
+      (mm-notes--after-save))
+    (should (assoc "Changed" (mm-notes-nodes)))
+    (should-not (gethash "gauge-1" org-id-locations))))
 
 (provide 'mm-notes-tests)
 ;;; mm-notes-tests.el ends here

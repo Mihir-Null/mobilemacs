@@ -31,6 +31,7 @@
 
 (require 'mm-core)
 (require 'mm-platform)
+(require 'cl-lib)
 (require 'org)
 (require 'org-id)
 (require 'org-capture)
@@ -38,18 +39,24 @@
 (require 'grep)
 
 (declare-function mm-home-add "mm-home")
-(declare-function mm-mode-line-add-button "mm-modeline")
+(declare-function mm-library-open "mm-library" (file &optional pos))
 
 ;;; Where the notes are
 
 (defcustom mm-notes-directory
-  (if (and (boundp 'org-directory)
-           (stringp org-directory)
-           (file-directory-p org-directory))
-      org-directory
-    (expand-file-name "org/" mm-storage-root))
-  "Directory of the synced notes (the desktop's `org-directory')."
+  (cond ((mm-termux-home) (expand-file-name "Notes/" (mm-termux-home)))
+        ((and (stringp org-directory) (file-directory-p org-directory))
+         org-directory)
+        (t (expand-file-name "org/" mm-storage-root)))
+  "Primary notes directory for capture, daily notes and attachments."
   :type 'directory
+  :group 'mobilemacs)
+
+(defcustom mm-notes-extra-directories
+  (when-let* ((home (mm-termux-home)))
+    (list (expand-file-name "quantum-notes/" home)))
+  "Other Org repositories to browse and search.  Missing roots are skipped."
+  :type '(repeat directory)
   :group 'mobilemacs)
 
 (defcustom mm-notes-id-format "%Y%m%dT%H%M%S"
@@ -57,7 +64,9 @@
   :type 'string
   :group 'mobilemacs)
 
-(defcustom mm-notes-excluded-regexp "/\\.\\|/org-attach/\\|/ltximg/"
+(defcustom mm-notes-excluded-regexp
+  (concat "/\\.\\|/\\(?:org-attach\\|ltximg\\|node_modules\\|_extensions"
+          "\\|_freeze\\|_site\\|_book\\|[^/]*_files\\|[^/]*_cache\\)/")
   "Files whose path matches this regexp are not indexed."
   :type 'regexp
   :group 'mobilemacs)
@@ -65,6 +74,25 @@
 (defun mm-notes-directory ()
   "Return the notes directory as an absolute directory name."
   (file-name-as-directory (expand-file-name mm-notes-directory)))
+
+(defun mm-notes-roots ()
+  "Return existing notes directories, primary first, as absolute names."
+  (delete-dups
+   (cl-loop for dir in (cons mm-notes-directory mm-notes-extra-directories)
+            when (file-directory-p dir)
+            collect (file-name-as-directory (expand-file-name dir)))))
+
+(defun mm-notes--excluded-p (file root)
+  "Check exclusions on FILE relative to ROOT, including a leading slash."
+  (string-match-p mm-notes-excluded-regexp (concat "/" (file-relative-name file root))))
+
+(defun mm-notes-file-p (file)
+  "Return non-nil if FILE is an Org note under a configured root."
+  (and file (string-suffix-p ".org" file)
+       (seq-some (lambda (root)
+                   (and (file-in-directory-p file root)
+                        (not (mm-notes--excluded-p file root))))
+                 (mm-notes-roots))))
 
 (defun mm-notes-set-directory (directory)
   "Use DIRECTORY for notes from now on, and save that choice."
@@ -99,7 +127,7 @@
 ;;; The index
 
 (defvar mm-notes--index (make-hash-table :test #'equal)
-  "File -> plist (:mtime TIME :nodes NODES :links LINKS :agenda BOOL).
+  "File -> plist with mtime, title, file ID, nodes, links and agenda flag.
 NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
 
 (defvar mm-notes--index-file (mm-var-file "mm-notes-index.eld")
@@ -132,21 +160,21 @@ NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
 (defun mm-notes--scan-buffer (file)
   "Scan the current buffer, the contents of FILE, for the index."
   (let ((case-fold-search t)
-        nodes links title first-heading)
-    (goto-char (point-min))
-    (when (re-search-forward "^#\\+title:[ \t]*\\(.*\\)$" nil t)
-      (setq title (string-trim (match-string-no-properties 1))))
+        nodes links title first-heading file-id)
     (goto-char (point-min))
     (setq first-heading (if (re-search-forward "^\\*+[ \t]" nil t)
                             (match-beginning 0)
                           (point-max)))
+    (goto-char (point-min))
+    (when (re-search-forward "^#\\+title:[ \t]*\\(.*\\)$" first-heading t)
+      (setq title (string-trim (match-string-no-properties 1))))
+    (when (string-empty-p (or title ""))
+      (setq title (file-name-base file)))
     ;; A file-level node: an ID drawer before the first heading.
     (goto-char (point-min))
     (when (re-search-forward "^[ \t]*:ID:[ \t]+\\(\\S-+\\)" first-heading t)
-      (push (list (match-string-no-properties 1)
-                  (or title (file-name-base file))
-                  1)
-            nodes))
+      (setq file-id (match-string-no-properties 1))
+      (push (list file-id title 1) nodes))
     ;; Heading nodes.
     (goto-char (point-min))
     (let ((case-fold-search nil))
@@ -165,7 +193,7 @@ NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
     (while (re-search-forward "\\[\\[id:\\([^]\n]+\\)\\]" nil t)
       (push (cons (match-string-no-properties 1) (match-beginning 0)) links))
     (goto-char (point-min))
-    (list :nodes (nreverse nodes)
+    (list :title title :file-id file-id :nodes (nreverse nodes)
           :links (nreverse links)
           :agenda (and (re-search-forward mm-notes--agenda-re nil t) t))))
 
@@ -177,16 +205,15 @@ NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
             (mm-notes--scan-buffer file))))
 
 (defun mm-notes--files ()
-  "All Org files under the notes directory, minus excluded ones."
-  (let ((dir (mm-notes-directory)))
-    (when (file-directory-p dir)
-      (seq-remove (lambda (f) (string-match-p mm-notes-excluded-regexp
-                                              (substring f (1- (length dir)))))
-                  (directory-files-recursively
-                   dir "\\.org\\'" nil
-                   (lambda (d) (not (string-match-p
-                                     mm-notes-excluded-regexp
-                                     (concat (substring d (1- (length dir))) "/")))))))))
+  "Return Org files across roots, pruning generated directories early."
+  (delete-dups
+   (cl-loop for root in (mm-notes-roots)
+            append (seq-remove
+                    (lambda (file) (mm-notes--excluded-p file root))
+                    (directory-files-recursively
+                     root "\\.org\\'" nil
+                     (lambda (dir)
+                       (not (mm-notes--excluded-p (file-name-as-directory dir) root))))))))
 
 (defun mm-notes--load-index ()
   "Read the saved index, if any."
@@ -208,17 +235,27 @@ NODES is a list of (ID TITLE POSITION); LINKS of (TARGET-ID . POSITION).")
   (dolist (node (plist-get entry :nodes))
     (org-id-add-location (car node) file)))
 
+(defun mm-notes--forget-ids (file entry)
+  "Drop IDs previously registered from FILE's old ENTRY."
+  (when (hash-table-p org-id-locations)
+    (dolist (node (plist-get entry :nodes))
+      (when (equal (gethash (car node) org-id-locations) (abbreviate-file-name file))
+        (remhash (car node) org-id-locations)))))
+
 (defun mm-notes-update-index (&optional force)
   "Bring the notes index up to date; with FORCE, rescan every file.
 Return the number of files read."
   (interactive "P")
-  (when force (clrhash mm-notes--index))
   (let ((files (mm-notes--files))
+        (removed nil)
         (read 0))
     (dolist (file files)
       (let ((entry (gethash file mm-notes--index))
             (mtime (file-attribute-modification-time (file-attributes file))))
-        (unless (and entry (time-equal-p mtime (plist-get entry :mtime)))
+        ;; An old cache entry without a title needs a one-time refresh.
+        (unless (and (not force) (plist-get entry :title)
+                     (time-equal-p mtime (plist-get entry :mtime)))
+          (mm-notes--forget-ids file entry)
           (setq entry (mm-notes--scan-file file)
                 read (1+ read))
           (puthash file entry mm-notes--index))))
@@ -226,27 +263,29 @@ Return the number of files read."
     (let ((alive (make-hash-table :test #'equal)))
       (dolist (f files) (puthash f t alive))
       (dolist (f (hash-table-keys mm-notes--index))
-        (unless (gethash f alive) (remhash f mm-notes--index))))
+        (unless (gethash f alive)
+          (mm-notes--forget-ids f (gethash f mm-notes--index))
+          (remhash f mm-notes--index)
+          (setq removed t))))
     (unless (hash-table-p org-id-locations)
       (setq org-id-locations (make-hash-table :test #'equal)))
     (maphash #'mm-notes--register-ids mm-notes--index)
     (setq org-agenda-files (mm-notes--agenda-files))
-    (when (> read 0) (mm-notes--save-index))
+    (when (or removed (> read 0)) (mm-notes--save-index))
     (when (called-interactively-p 'interactive)
       (message "Notes: %d files, %d read" (hash-table-count mm-notes--index) read))
     read))
 
 (defun mm-notes--after-save ()
   "Update the index entry of a saved note."
-  (when (and buffer-file-name
-             (string-suffix-p ".org" buffer-file-name)
-             (file-in-directory-p buffer-file-name (mm-notes-directory)))
+  (when (mm-notes-file-p buffer-file-name)
     (let ((entry (save-excursion
                    (save-restriction
                      (widen)
                      (append (list :mtime (file-attribute-modification-time
                                            (file-attributes buffer-file-name)))
                              (mm-notes--scan-buffer buffer-file-name))))))
+      (mm-notes--forget-ids buffer-file-name (gethash buffer-file-name mm-notes--index))
       (puthash buffer-file-name entry mm-notes--index)
       (mm-notes--register-ids buffer-file-name entry)
       (setq org-agenda-files (mm-notes--agenda-files)))))
@@ -256,9 +295,13 @@ Return the number of files read."
 ;;; Queries
 
 (defun mm-notes-nodes ()
-  "Return all indexed nodes as (TITLE ID FILE POSITION)."
+  "Return (TITLE ID FILE POSITION) for every note and identified heading.
+An ordinary Org file without its own ID has a nil ID, even if individual
+headings have IDs.  Only genuine IDs are registered with Org."
   (let (result)
     (maphash (lambda (file entry)
+               (unless (plist-get entry :file-id)
+                 (push (list (plist-get entry :title) nil file 1) result))
                (dolist (node (plist-get entry :nodes))
                  (push (list (nth 1 node) (nth 0 node) file (nth 2 node)) result)))
              mm-notes--index)
@@ -339,7 +382,9 @@ Return the number of files read."
     (let* ((choice (completing-read "Note: " table nil nil))
            (node (gethash choice table)))
       (if node
-          (mm-notes-visit (nth 2 node) (nth 3 node))
+          (if (fboundp 'mm-library-open)
+              (mm-library-open (nth 2 node) (nth 3 node))
+            (mm-notes-visit (nth 2 node) (nth 3 node)))
         (when (y-or-n-p (format "Create note \"%s\"? " choice))
           (mm-notes-create choice))))))
 
@@ -428,14 +473,22 @@ Return the number of files read."
   (org-todo-list))
 
 (defun mm-notes-search (query)
-  "Search all notes for QUERY: ripgrep when available, else Lisp."
+  "Search all notes for literal QUERY with ripgrep or Lisp."
   (interactive "sSearch notes: ")
-  (let ((dir (mm-notes-directory)))
-    (if (mm-program-p "rg")
-        (let ((default-directory dir))
-          (grep (format "rg -n --no-heading -i -g '*.org' -- %s ."
-                        (shell-quote-argument query))))
-      (mm-notes--lisp-search query dir))))
+  (when (string-empty-p query) (user-error "Enter some text to search for"))
+  (mm-notes-update-index)
+  (let* ((files (hash-table-keys mm-notes--index))
+         (default-directory (or (car (mm-notes-roots)) default-directory))
+         ;; Passing the indexed paths keeps rg's scope identical to Lisp,
+         ;; including ignored scratch files, even across overlapping roots.
+         (command (and files (mm-program-p "rg")
+                       (concat "rg -inHF --no-heading -- "
+                               (mapconcat #'shell-quote-argument
+                                          (cons query files) " ")))))
+    ;; Stay well below the shell's single-argument limit on large libraries.
+    (if (and command (< (string-bytes command) 65536))
+        (grep command)
+      (mm-notes--lisp-search query default-directory))))
 
 (defun mm-notes--lisp-search (query dir)
   "Search the indexed files for QUERY without external programs.
@@ -472,15 +525,6 @@ Show matches as `grep-mode' output relative to DIR."
 ;; Scan once Emacs is idle, so startup stays fast.
 (run-with-idle-timer 2 nil (lambda () (with-demoted-errors "Notes index: %S"
                                         (mm-notes-update-index))))
-
-(defun mm-notes--org-buttons ()
-  "Add the Links button to notes that have an ID."
-  (when (and buffer-file-name
-             (file-in-directory-p buffer-file-name (mm-notes-directory))
-             (fboundp 'mm-mode-line-add-button))
-    (mm-mode-line-add-button "Links" #'mm-notes-backlinks "Notes that link here")))
-
-(add-hook 'org-mode-hook #'mm-notes--org-buttons)
 
 (defun mm-notes--directory-missing-p ()
   "Return non-nil when the notes directory does not exist yet."
