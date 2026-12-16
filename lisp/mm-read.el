@@ -16,6 +16,8 @@
 
 (require 'mm-core)
 (require 'mm-modeline)
+(require 'mm-typst)
+(declare-function mm-notes-file-p "mm-notes")
 
 (defvar touch-screen-set-point-commands)
 
@@ -40,8 +42,10 @@ t means every file, `notes' only files under `org-directory', nil none."
        (file-exists-p buffer-file-name)
        (pcase mm-read-first
          ('t t)
-         ('notes (and (boundp 'org-directory) org-directory
-                      (file-in-directory-p buffer-file-name org-directory)))
+         ('notes (or (and (boundp 'org-directory) org-directory
+                          (file-in-directory-p buffer-file-name org-directory))
+                     (and (fboundp 'mm-notes-file-p)
+                          (mm-notes-file-p buffer-file-name))))
          (_ nil))))
 
 (defun mm-read--find-file ()
@@ -174,9 +178,36 @@ drawer reappears in edit mode."
 
 (add-hook 'read-only-mode-hook #'mm-read--update-invisibility)
 
+(defun mm-read--render ()
+  "Keep markup out of the reader, and the complete source in Edit."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (remove-overlays nil nil 'mm-reader t)
+      (if (not buffer-read-only)
+          (mm-typst-clear)
+        ;; Compile automatically only in the user's local note collections.
+        (let ((mm-typst-enabled (and mm-typst-enabled buffer-file-name
+                                     (not (file-remote-p buffer-file-name))
+                                     (fboundp 'mm-notes-file-p)
+                                     (mm-notes-file-p buffer-file-name))))
+          (mm-typst-show))
+        (goto-char (point-min))
+        (let ((case-fold-search t))
+          (while (re-search-forward
+                  (rx bol "#+" (or "quarto_options" "quarto_frontmatter"
+                                   "quarto_html_options" "startup" "filetags")
+                      ":" (* nonl) (optional "\n")) nil t)
+            (let ((ov (make-overlay (match-beginning 0) (match-end 0))))
+              (overlay-put ov 'mm-reader t)
+              (overlay-put ov 'invisible 'mm-read-drawer))))))))
+
 (defun mm-read--org-setup ()
   "Reading layout for an Org buffer."
   (mm-read--hide-file-drawer)
+  (when buffer-file-name
+    (add-hook 'read-only-mode-hook #'mm-read--render nil t)
+    (add-hook 'after-revert-hook #'mm-read--render nil t))
   (when mm-read-variable-pitch
     (mm-read--fixed-pitch-faces)
     (variable-pitch-mode 1)))

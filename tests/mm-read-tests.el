@@ -80,5 +80,26 @@
     (mm-read--hide-file-drawer)
     (should t)))
 
+(ert-deftest mm-read-typst-is-source-only-during-edits ()
+  (let* ((mm-typst-enabled nil)
+         (text "#+title: Parity\n#+quarto_options: format:html\n#+begin_src typst\n$ X $\n#+end_src\n")
+         (file (make-temp-file "mm-read-" nil ".org" text)))
+    (with-current-buffer (find-file-noselect file)
+      (unwind-protect
+          (progn
+            (goto-char (point-min))
+            (forward-line 1)
+            (should (invisible-p (point)))
+            (should (= 1 (length mm-typst--overlays)))
+            (mm-read-toggle-edit)
+            (should-not mm-typst--overlays)
+            (should-not (invisible-p (point)))
+            (mm-read-toggle-edit)
+            (should (= 1 (length mm-typst--overlays)))
+            (should (equal (buffer-string) text))
+            (should-not (buffer-modified-p)))
+        (kill-buffer)
+        (delete-file file)))))
+
 (provide 'mm-read-tests)
 ;;; mm-read-tests.el ends here
